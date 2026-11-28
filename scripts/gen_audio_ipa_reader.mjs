@@ -1,8 +1,8 @@
 // Generate dictionary audio by using ipa-reader.com itself.
 // The site selects Amazon Polly anonymously, with VoiceId Miguel and IPA input.
 // No AWS account, AWS keys, or paid API credentials are needed in this workflow.
-// Words whose Coptic spelling contains ϣ (Shai) are built with VoiceId Salli
-// [US English] instead (see IPA_VOICE_SHI below).
+// Words whose Coptic spelling contains ϣ (Shai) or ⲃ (Vida) are built with
+// VoiceId Salli [US English] instead (see IPA_VOICE_SALLI below).
 // Usage: node scripts/gen_audio_ipa_reader.mjs <outDir> [limit]
 
 import { createHash } from "node:crypto";
@@ -19,12 +19,14 @@ import { SINGLE_WORD_MARKER } from "../src/ogg-repeat.js";
 const run = promisify(execFile);
 const SITE = "https://ipa-reader.com/";
 const VOICE = process.env.IPA_VOICE ?? "Miguel";
-// Voice for words whose Coptic spelling contains ϣ (Shai). Salli is the
-// site's own default voice (US English, standard Polly engine).
-const SHI_VOICE = process.env.IPA_VOICE_SHI ?? "Salli";
-const SHI_LETTER = "ϣ";
+// Voice for words whose Coptic spelling contains ϣ (Shai) or ⲃ (Vida,
+// including capital Ⲃ). Salli is the site's own default voice
+// (US English, standard Polly engine).
+const SALLI_VOICE = process.env.IPA_VOICE_SALLI ?? "Salli";
+const SALLI_LETTERS = ["ϣ", "ⲃ", "Ⲃ"];
 function voiceForRecord(record) {
-  return String(record?.coptic ?? "").includes(SHI_LETTER) ? SHI_VOICE : VOICE;
+  const coptic = String(record?.coptic ?? "");
+  return SALLI_LETTERS.some((letter) => coptic.includes(letter)) ? SALLI_VOICE : VOICE;
 }
 const RATE = Number(process.env.IPA_SLOW_FACTOR ?? 0.75);
 const REPEATS = Math.max(1, Number(process.env.IPA_REPEATS ?? 3));
@@ -99,7 +101,7 @@ for (const record of records) {
 }
 const jobs = [...jobsById.values()];
 const todo = jobs.slice(0, limit);
-console.log(`${todo.length} pending (of ${jobs.length}); site=${SITE}; voice=${VOICE}; shiVoice=${SHI_VOICE} (words with ϣ); slow=${RATE}; repeats=${REPEATS}; pause=${BREAK_MS}ms; workers=${WORKERS}`);
+console.log(`${todo.length} pending (of ${jobs.length}); site=${SITE}; voice=${VOICE}; salliVoice=${SALLI_VOICE} (words with ϣ or ⲃ); slow=${RATE}; repeats=${REPEATS}; pause=${BREAK_MS}ms; workers=${WORKERS}`);
 
 async function downloadFromReader(page, ipa, voice) {
   await page.goto(SITE, { waitUntil: "domcontentloaded", timeout: 60000 });
