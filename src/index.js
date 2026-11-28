@@ -1119,11 +1119,10 @@ async function sendLearnLesson(env, chatId, userId, lessonId, reactMessageId = u
     const attachKeyboard = (i === 0 || isLast) ? lessonKeyboard : undefined;
     await sendLessonPlanStep(env, chatId, userId, step, attachKeyboard);
   }
-  // ❤️ on the user's tap, like the word cards (user 2026-11-25): the
-  // lesson is always sent first, and a failed reaction never blocks or
-  // breaks the reply. Only reached when the lesson sent (the not-ready /
-  // missing branches above return before this).
-  await reactHeartToUserMessage(env, chatId, reactMessageId);
+  // No reaction here: reactions are dictionary-only (user 2026-11-28,
+  // reversing the 2026-11-25 rule that reacted ❤️ on lesson taps).
+  // Only reached when the lesson sent (the not-ready / missing branches
+  // above return before this).
 }
 async function handleMenuButton(env, callback) {
   const chatId = callback.message?.chat?.id;
@@ -1194,10 +1193,6 @@ async function handleMenuButton(env, callback) {
       if (isAdmin(env, userId)) {
         await telegram(env, "sendMessage", { chat_id: chatId, text: `🛠 سبب الرفض من تيليجرام: ${res?.description ?? `خطأ ${res?.error_code ?? "غير معروف"}`}` });
       }
-    } else if (button.kind === "video") {
-      // ❤️ on the user's tap for learning-video buttons (m_video menu —
-      // user 2026-11-25), like the word cards: the video is sent first.
-      await reactHeartToUserMessage(env, chatId, reactMessageId);
     }
     return;
   }
@@ -1888,8 +1883,9 @@ async function followMenuHit(env, chatId, userId, hit, reactMessageId = undefine
       from: { id: userId },
       message: { chat: { id: chatId } },
       data: `mb|btn|${hit.menu.id}|${hit.button.id}`,
-      // The user's tap message id, so lesson / video buttons can ❤️ it
-      // (handleMenuButton reads callback.reactMessageId).
+      // The user's tap message id (handleMenuButton reads
+      // callback.reactMessageId). Lesson / video buttons no longer react
+      // (dictionary-only, user 2026-11-28); the id rides along unused.
       reactMessageId,
     });
     return true;
@@ -3453,10 +3449,13 @@ async function sendSearch(env, chatId, query, page = 0, messageId = undefined, c
 }
 
 // ❤️ on the user's message when a word card is shown (search result,
-// /random, word_ deep link, /wod) — and when a lesson or a learning-video
-// button is tapped (user 2026-11-25). Best-effort only: the card / lesson /
-// video is always sent first, and a failed reaction never blocks or breaks
-// the reply.
+// /random, word_ deep link, /wod) — dictionary ONLY (user 2026-11-28:
+// lessons and learning-video buttons no longer react, reversing the
+// 2026-11-25 rule). NOTE: the user asked for ⏳ instead of ❤️, but ⏳ is
+// NOT a valid Telegram reaction emoji (Bot API ReactionTypeEmoji list),
+// so ❤️ stays until he picks another allowed emoji. Best-effort only:
+// the card is always sent first, and a failed reaction never blocks or
+// breaks the reply.
 // reactMessageId is the USER's incoming message id. Callback paths (picks,
 // meaning steps, keyboard search, page turns) carry it in the button's
 // `~r<id>` suffix (see withReactId/splitReactId); buttons sent before

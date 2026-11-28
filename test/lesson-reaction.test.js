@@ -1,10 +1,8 @@
-// ❤️ reaction on the user's message when a lesson or a learning-video
-// button is tapped (user 2026-11-25 — same heart as the word cards).
-// A lesson tap sends the whole lesson first (video step via sendVideo),
-// then reacts ❤️ on the USER's tap message; the Previous/Next nav tap
-// reacts on its own message too. A video button in the m_video menu
-// reacts the same way. A lesson that is not ready yet, or a plain text
-// button, sends its reply with no reaction.
+// Reactions are dictionary-ONLY (user 2026-11-28, reversing the
+// 2026-11-25 rule that reacted ❤️ on lesson taps): tapping a lesson, a
+// Previous/Next nav button, or a learning-video button sends its content
+// with NO reaction. A lesson that is not ready yet, or a plain text
+// button, likewise sends its reply with no reaction.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -82,11 +80,6 @@ function seedImportState(kvEnv, doneKeys) {
   kvEnv.USERS.store.set("learn-import:v1", { version: 1, stateVersion: 2, startedAt: null, updatedAt: nowIso(), items, manifestHash: "", importRunningSince: "" });
 }
 const reactionCalls = (calls) => calls.filter((call) => call.url.endsWith("/setMessageReaction"));
-const heartReaction = (calls, chatId, messageId) => reactionCalls(calls).find((call) =>
-  call.payload?.chat_id === chatId &&
-  call.payload?.message_id === messageId &&
-  Array.isArray(call.payload?.reaction) &&
-  call.payload.reaction.some((r) => r?.type === "emoji" && r?.emoji === "❤️"));
 const LESSON_LABEL = "فيديو تعريفي عن اللغة القبطية";
 function seedLevelMenu(kvEnv) {
   kvEnv.USERS.store.set("menus:v1", { menus: [
@@ -94,7 +87,7 @@ function seedLevelMenu(kvEnv) {
   ] });
 }
 
-test("lesson reaction: tapping a lesson sends the video, then reacts ❤️ on the tap", async () => {
+test("lesson reaction: tapping a lesson sends the video with NO reaction", async () => {
   const kvEnv = { ...env, USERS: fakeKv() };
   seedUser(kvEnv, 66, "مينا", { menuNav: "m_learn_l1" });
   seedLevelMenu(kvEnv);
@@ -102,12 +95,10 @@ test("lesson reaction: tapping a lesson sends the video, then reacts ❤️ on t
   const calls = await say(kvEnv, 66, LESSON_LABEL, 101);
   const videoIndex = calls.findIndex((call) => call.url.endsWith("/sendVideo") && call.payload?.video === "test-lesson-video");
   assert.ok(videoIndex >= 0, "the lesson video is sent");
-  const reactionIndex = calls.findIndex((call) => call.url.endsWith("/setMessageReaction"));
-  assert.ok(reactionIndex > videoIndex, "the reaction is sent after the video");
-  assert.ok(heartReaction(calls, 66, 101), "the ❤️ targets the user's lesson tap 101");
+  assert.equal(reactionCalls(calls).length, 0, "no reaction on a lesson tap (dictionary-only, user 2026-11-28)");
 });
 
-test("lesson reaction: tapping Next sends the sibling lesson, then reacts ❤️ on the nav tap", async () => {
+test("lesson reaction: tapping Next sends the sibling lesson with NO reaction", async () => {
   const kvEnv = { ...env, USERS: fakeKv() };
   seedUser(kvEnv, 67, "مينا", { menuNav: "m_learn_l1", lastLessonId: "m_learn_l1_01" });
   seedLevelMenu(kvEnv);
@@ -115,12 +106,10 @@ test("lesson reaction: tapping Next sends the sibling lesson, then reacts ❤️
   const calls = await say(kvEnv, 67, "التالي ⏭", 202);
   const videoIndex = calls.findIndex((call) => call.url.endsWith("/sendVideo") && call.payload?.video === "test-next-video");
   assert.ok(videoIndex >= 0, "the next lesson video is sent");
-  const reactionIndex = calls.findIndex((call) => call.url.endsWith("/setMessageReaction"));
-  assert.ok(reactionIndex > videoIndex, "the reaction is sent after the video");
-  assert.ok(heartReaction(calls, 67, 202), "the ❤️ targets the user's Next tap 202");
+  assert.equal(reactionCalls(calls).length, 0, "no reaction on a nav tap (dictionary-only, user 2026-11-28)");
 });
 
-test("lesson reaction: a video button in the m_video menu reacts ❤️ on the tap", async () => {
+test("lesson reaction: a video button in the m_video menu sends with NO reaction", async () => {
   const kvEnv = { ...env, USERS: fakeKv() };
   seedUser(kvEnv, 68, "مينا", { menuNav: "m_video" });
   kvEnv.USERS.store.set("menus:v1", { menus: [
@@ -129,9 +118,7 @@ test("lesson reaction: a video button in the m_video menu reacts ❤️ on the t
   const calls = await say(kvEnv, 68, "🎬 فيديو تجريبي", 303);
   const videoIndex = calls.findIndex((call) => call.url.endsWith("/sendVideo") && call.payload?.video === "test-mvideo-file");
   assert.ok(videoIndex >= 0, "the menu video is sent");
-  const reactionIndex = calls.findIndex((call) => call.url.endsWith("/setMessageReaction"));
-  assert.ok(reactionIndex > videoIndex, "the reaction is sent after the video");
-  assert.ok(heartReaction(calls, 68, 303), "the ❤️ targets the user's video tap 303");
+  assert.equal(reactionCalls(calls).length, 0, "no reaction on a learning-video tap (dictionary-only, user 2026-11-28)");
 });
 
 test("lesson reaction: no reaction when the lesson is not ready yet", async () => {
