@@ -154,6 +154,45 @@ export async function listQuizResults(storeCall) {
   }
 }
 
+// Shared quiz data for the other bots (2026-11-29, user order): WhatsApp
+// and Messenger read the SAME lesson data Telegram serves — including
+// /addquiz builder words (DO) and /editquiz edits — through GET
+// /quiz-data, authenticated with the registry secret. Audio is inlined
+// as base64 (DO words) or fetched from R2 and inlined (bundled words),
+// so the caller needs no other access. The bundled trial lesson lists
+// even with no DO record (loadQuizLesson falls back to it).
+export async function listQuizLessons(storeCall) {
+  const ids = new Set([ORAL_QUIZ_LESSON_ID]);
+  try {
+    const res = await storeCall({ op: "listprefix", key: ORAL_QUIZ_DATA_PREFIX, limit: 100 });
+    for (const e of (res?.entries ?? [])) {
+      const id = String(e?.key ?? "").slice(ORAL_QUIZ_DATA_PREFIX.length);
+      if (id) ids.add(id);
+    }
+  } catch { /* the bundled lesson still lists */ }
+  const lessons = [];
+  for (const id of ids) {
+    const lesson = await loadQuizLesson(storeCall, id).catch(() => null);
+    if (lesson?.words?.length) lessons.push({ lessonId: id, lessonTitle: lesson.lessonTitle, wordCount: lesson.words.length });
+  }
+  return lessons;
+}
+
+export async function quizLessonForSync(fetchImpl, storeCall, lessonId) {
+  const lesson = await loadQuizLesson(storeCall, lessonId);
+  if (!lesson?.words?.length) return null;
+  const words = [];
+  for (const entry of lesson.words) {
+    const files = [];
+    for (let slot = 0; slot < 3; slot++) {
+      const buf = await fetchQuizVariantAudio(fetchImpl, storeCall, entry, slot);
+      files.push(buf ? bytesToBase64(new Uint8Array(buf)) : null);
+    }
+    words.push({ word: entry.word, wordId: entry.wordId, files });
+  }
+  return { lessonId: lesson.lessonId, lessonTitle: lesson.lessonTitle, words };
+}
+
 export function quizAlreadyDoneText(lessonTitle, score, total) {
   return `✅ انت خلصت اختبار الشفوي لدرس «${lessonTitle}» قبل كده — جبت ${score} من ${total} درجة.\nالاختبار الشفوي لكل درس بيتعمل مرة واحدة بس.`;
 }

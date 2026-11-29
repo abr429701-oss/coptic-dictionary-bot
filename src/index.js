@@ -1955,7 +1955,7 @@ import { getHiddenUi, setHiddenUi, toggleHiddenUi, stripHiddenCommands, stripHid
 import { LEARN_LEVELS } from "./learn-manifest.js";
 import { LEARN_IMPORT_KEY, LEARN_GET_CODE_TEXT, FINAL_EXAM_L1_TEXT, FINAL_EXAM_L2_TEXT, learnUploadItems, emptyImportState, normalizeImportState, importProgress, learnPendingItems, learnManifestHash, isImportStateTrusted, learnItemKey, findLearnLesson, learnLessonSendPlan, buildLearnMenus, mergeMenus, uploadLearnFile, runImportUploads, parseImportLearnArg, learnImportStartText, learnProgressText } from "./learn-import.js";
 import { ORAL_RECORD_BUTTON, lessonHasOral, findOralLesson, oralLessonTitle, validateOralVoice, getOralAttendance, markOralAttendance, listOralAttendance, oralPromptText, oralAcceptedText, oralRejectedText, ORAL_ALREADY_TEXT, ORAL_CANCEL_TEXT, ORAL_NO_LESSON_TEXT, ORAL_LESSON_HAS_NO_ORAL_TEXT, oralOwnListText, oralAdminListText } from "./oral-attendance.js";
-import { ORAL_QUIZ_BUTTON, ORAL_QUIZ_LESSON_ID, ORAL_QUIZ_SLOT_CAPTIONS, ORAL_QUIZ_POLL_OPTIONS, quizTotalMarks, shuffleQuizOrder, newQuizState, buildQuizPollPayload, quizPollFeedbackText, quizRecordPromptText, quizRejectedText, quizFinalText, getOralQuizResult, saveOralQuizResult, ORAL_QUIZ_CANCEL_TEXT, ORAL_QUIZ_NO_LESSON_TEXT, loadQuizLesson, loadQuizData, saveQuizData, quizHasData, fetchQuizVariantAudio, quizAudioKey, materializeQuizRecord, listQuizResults, quizAlreadyDoneText, quizLessonCompleted, formatQuizResults } from "./oral-quiz.js";
+import { ORAL_QUIZ_BUTTON, ORAL_QUIZ_LESSON_ID, ORAL_QUIZ_SLOT_CAPTIONS, ORAL_QUIZ_POLL_OPTIONS, quizTotalMarks, shuffleQuizOrder, newQuizState, buildQuizPollPayload, quizPollFeedbackText, quizRecordPromptText, quizRejectedText, quizFinalText, getOralQuizResult, saveOralQuizResult, ORAL_QUIZ_CANCEL_TEXT, ORAL_QUIZ_NO_LESSON_TEXT, loadQuizLesson, loadQuizData, saveQuizData, quizDataKey, quizHasData, fetchQuizVariantAudio, quizAudioKey, materializeQuizRecord, listQuizResults, listQuizLessons, quizLessonForSync, quizAlreadyDoneText, quizLessonCompleted, formatQuizResults } from "./oral-quiz.js";
 import { ORAL_QUIZ_BUILD_MORE_BUTTON, ORAL_QUIZ_BUILD_DONE_BUTTON, ORAL_QUIZ_BUILD_CANCEL_TEXT, ORAL_QUIZ_BUILD_VOICE_STEPS, newBuildState, oralQuizLessonOptions, buildLessonPickerKeyboard, buildCorrectPickerKeyboard, buildMoreKeyboard, buildWordPromptText, buildVoicePromptText, buildCorrectPromptText, buildVoiceRejectedText, buildSavedText, buildDoneText, orderAudioKeys, downloadTelegramVoice, saveQuizAudio, deleteQuizAudio, appendQuizWord, ORAL_QUIZ_EDIT_REPLACE_BUTTON, ORAL_QUIZ_EDIT_DELETE_BUTTON, ORAL_QUIZ_EDIT_DONE_BUTTON, ORAL_QUIZ_EDIT_CONFIRM_DELETE_BUTTON, ORAL_QUIZ_EDIT_KEEP_BUTTON, ORAL_QUIZ_EDIT_CANCEL_TEXT, newEditState, buildWordPickerKeyboard, buildEditActionKeyboard, buildSlotPickerKeyboard, slotFromLabel, slotLabel, editReplacePromptText, editReplacedText, editDeleteConfirmText, editDeletedText, editDoneText, materializeWordToDo } from "./oral-quiz-builder.js";
 import { buildShafawyGrade, postShafawyGrade } from "./shafawy-sheet.js";
 
@@ -10531,6 +10531,25 @@ export default {
       const adminQuiz = await getOralQuizResult((payload) => storeCall(env, payload), 813894692);
       let lastPost = null;
       try { lastPost = (await storeCall(env, { op: "get", key: "oral:shafawy-last-post:813894692" })).value ?? null; } catch { lastPost = null; }
+      // User-approved restore (29 Nov ~06:35): the builder record for
+      // L1_03 holds 1 word and shadows the bundled 4-word lesson. Delete
+      // the DO record + its audio keys; the bundle (R2 audio) serves
+      // again. ?restore=l1-03 only, Bearer-protected like the rest.
+      if (url.searchParams.get("restore") === "l1-03") {
+        const sc = (payload) => storeCall(env, payload);
+        const before = await loadQuizData(sc, ORAL_QUIZ_LESSON_ID);
+        let audioDeleted = 0;
+        for (const w of (before?.words ?? [])) {
+          for (const key of (w?.files ?? [])) {
+            if (typeof key === "string" && key.startsWith("oral:quiz-audio:")) {
+              try { await sc({ op: "delete", key }); audioDeleted += 1; } catch { /* best effort */ }
+            }
+          }
+        }
+        await sc({ op: "delete", key: quizDataKey(ORAL_QUIZ_LESSON_ID) });
+        const lesson = await loadQuizLesson(sc, ORAL_QUIZ_LESSON_ID);
+        return Response.json({ ok: true, restored: true, beforeWords: (before?.words ?? []).map((w) => w.word), audioDeleted, lesson: lesson ? { title: lesson.lessonTitle, wordCount: lesson.words?.length ?? 0, words: (lesson.words ?? []).map((w) => w.word) } : null });
+      }
       const flags = await featureFlags(env).catch(() => ({}));
       let lessonL1_03 = null;
       try {
@@ -10678,6 +10697,28 @@ export default {
         return Response.json({ ok: true });
       }
       return Response.json({ ok: false, error: "bad-method" }, { status: 405 });
+    }
+    // Shared quiz data for the other bots (2026-11-29, user order): what
+    // he adds with /addquiz (and edits with /editquiz) on Telegram must
+    // reach WhatsApp and Messenger. GET /quiz-data serves the SAME lesson
+    // data Telegram serves — DO records plus the bundled trial lesson —
+    // authenticated with the registry secret (the same Bearer both bots
+    // already hold). No lesson param -> the lesson list (button
+    // visibility); ?lesson=<id> -> the full lesson with audio inlined as
+    // base64. A missing lesson answers {ok:false, error:"no-lesson"}.
+    // One Worker request per call.
+    if (url.pathname === "/quiz-data") {
+      if (!getCodeRegistryAuthOk(request, env)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+      if (request.method !== "GET") return Response.json({ ok: false, error: "bad-method" }, { status: 405 });
+      const sc = (payload) => storeCall(env, payload);
+      const lessonId = String(url.searchParams.get("lesson") ?? "").trim();
+      if (!lessonId) {
+        const lessons = await listQuizLessons(sc);
+        return Response.json({ ok: true, lessons });
+      }
+      const lesson = await quizLessonForSync(fetch, sc, lessonId);
+      if (!lesson) return Response.json({ ok: false, error: "no-lesson" });
+      return Response.json({ ok: true, lesson });
     }
     // Live code check for the greeting's name (see lookupCodeName): the
     // sheet only supplies the name — eligibility is the form's own list.
