@@ -89,7 +89,10 @@ function fakeTelegramApi(calls) {
     calls.push({ url: urlStr, options, payload });
     if (urlStr.endsWith("/sendPoll")) {
       pollSeq += 1;
-      return Response.json({ ok: true, result: { message_id: 900 + pollSeq, id: `poll-${pollSeq}` } });
+      // Real Telegram shape: sendPoll returns a Message; the poll id is
+      // result.poll.id (a Message has message_id, not id). A stub with
+      // result.id hides the live bug fixed 29 Nov 05:06.
+      return Response.json({ ok: true, result: { message_id: 900 + pollSeq, poll: { id: `poll-${pollSeq}` } } });
     }
     if (urlStr.endsWith("/sendVoice")) {
       return Response.json({ ok: true, result: { message_id: 800, voice: { file_id: "sent-quiz-voice" } } });

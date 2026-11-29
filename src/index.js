@@ -1121,7 +1121,11 @@ async function sendQuizWord(env, chatId, userId, attempt, wordIndex, marks, less
     }
   }
   const poll = await telegram(env, "sendPoll", buildQuizPollPayload(chatId, entry.word, correctPos));
-  const pollId = poll?.result?.id ?? null;
+  // Telegram's sendPoll returns a Message: the poll id lives at
+  // result.poll.id, NOT result.id (a Message has message_id, not id).
+  // Reading result.id gives null, the state is cleared, and the vote is
+  // then silently ignored — the 29 Nov live bug (fixed 05:06).
+  const pollId = poll?.result?.poll?.id ?? null;
   const pollMessageId = poll?.result?.message_id ?? null;
   if (!pollId) {
     const failedUser = await getUser(env, userId);
