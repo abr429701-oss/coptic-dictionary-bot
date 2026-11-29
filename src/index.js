@@ -800,6 +800,23 @@ async function setCodeRegistryEntry(env, registryKey, name, code) {
   }
 }
 
+// Shafawy grade identity (2026-11-29): the get-code registry entry (by
+// phone) is the source of truth for name + code; the user record's
+// get-code fields are the fallback; Telegram's first name is the last
+// resort (code blank — the Apps Script appends instead of upserting).
+async function resolveShafawyIdentity(env, quizUser, message) {
+  const phone = String(quizUser?.getcodePhone ?? "").trim();
+  if (phone) {
+    const entry = await getCodeRegistryEntry(env, resolveGetCodeRegistryKey(phone));
+    if (entry) return { name: entry.name, code: entry.code, phone };
+  }
+  return {
+    name: String(quizUser?.getcodeScreenshotName ?? quizUser?.name ?? message?.from?.first_name ?? "").trim(),
+    code: String(quizUser?.getcodeScreenshotCode ?? "").trim(),
+    phone,
+  };
+}
+
 async function deleteCodeRegistryEntry(env, registryKey) {
   if (!env.USERS || !registryKey) return false;
   try {
@@ -1940,6 +1957,7 @@ import { LEARN_IMPORT_KEY, LEARN_GET_CODE_TEXT, FINAL_EXAM_L1_TEXT, FINAL_EXAM_L
 import { ORAL_RECORD_BUTTON, lessonHasOral, findOralLesson, oralLessonTitle, validateOralVoice, getOralAttendance, markOralAttendance, listOralAttendance, oralPromptText, oralAcceptedText, oralRejectedText, ORAL_ALREADY_TEXT, ORAL_CANCEL_TEXT, ORAL_NO_LESSON_TEXT, ORAL_LESSON_HAS_NO_ORAL_TEXT, oralOwnListText, oralAdminListText } from "./oral-attendance.js";
 import { ORAL_QUIZ_BUTTON, ORAL_QUIZ_LESSON_ID, ORAL_QUIZ_SLOT_CAPTIONS, ORAL_QUIZ_POLL_OPTIONS, quizTotalMarks, shuffleQuizOrder, newQuizState, buildQuizPollPayload, quizPollFeedbackText, quizRecordPromptText, quizRejectedText, quizFinalText, getOralQuizResult, saveOralQuizResult, ORAL_QUIZ_CANCEL_TEXT, ORAL_QUIZ_NO_LESSON_TEXT, loadQuizLesson, loadQuizData, saveQuizData, quizHasData, fetchQuizVariantAudio, quizAudioKey, materializeQuizRecord, listQuizResults, quizAlreadyDoneText, quizLessonCompleted, formatQuizResults } from "./oral-quiz.js";
 import { ORAL_QUIZ_BUILD_MORE_BUTTON, ORAL_QUIZ_BUILD_DONE_BUTTON, ORAL_QUIZ_BUILD_CANCEL_TEXT, ORAL_QUIZ_BUILD_VOICE_STEPS, newBuildState, oralQuizLessonOptions, buildLessonPickerKeyboard, buildCorrectPickerKeyboard, buildMoreKeyboard, buildWordPromptText, buildVoicePromptText, buildCorrectPromptText, buildVoiceRejectedText, buildSavedText, buildDoneText, orderAudioKeys, downloadTelegramVoice, saveQuizAudio, deleteQuizAudio, appendQuizWord, ORAL_QUIZ_EDIT_REPLACE_BUTTON, ORAL_QUIZ_EDIT_DELETE_BUTTON, ORAL_QUIZ_EDIT_DONE_BUTTON, ORAL_QUIZ_EDIT_CONFIRM_DELETE_BUTTON, ORAL_QUIZ_EDIT_KEEP_BUTTON, ORAL_QUIZ_EDIT_CANCEL_TEXT, newEditState, buildWordPickerKeyboard, buildEditActionKeyboard, buildSlotPickerKeyboard, slotFromLabel, slotLabel, editReplacePromptText, editReplacedText, editDeleteConfirmText, editDeletedText, editDoneText, materializeWordToDo } from "./oral-quiz-builder.js";
+import { buildShafawyGrade, postShafawyGrade } from "./shafawy-sheet.js";
 
 // ---- reply-keyboard menus (real buttons under the field, no inline) --------
 // The position of a user inside the menus is remembered so a plain-text tap can
@@ -9969,6 +9987,17 @@ async function handleUpdate(update, env, ctx) {
       await saveOralQuizResult((payload) => storeCall(env, payload), userId, quizUser.name ?? message.from?.first_name ?? "", quiz.lessonId, score, quizTotalMarks(words), marks);
       await saveUser(env, userId, { ...quizUser, oralQuiz: undefined });
       patchRegisteredCache(userId, { oralQuiz: undefined });
+      // Shafawy grade (2026-11-29): fire-and-forget — the Sheet write
+      // must never delay or block the student's result message. In tests
+      // (no ctx.waitUntil) inBackground awaits the work, so the POST is
+      // observable there; in production it rides ctx.waitUntil.
+      await inBackground(ctx, (async () => {
+        try {
+          const identity = await resolveShafawyIdentity(env, quizUser, message);
+          const grade = buildShafawyGrade({ ...identity, lessonTitle: lesson.lessonTitle, score, total: quizTotalMarks(words), platform: "تلجرام" });
+          await postShafawyGrade(env.SHAFAWY_SHEET_URL, env.SHAFAWY_SHEET_SECRET, grade);
+        } catch { /* the Sheet write never fails the quiz */ }
+      })());
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: quizFinalText(score, quizTotalMarks(words), marks, words, lesson.lessonTitle) });
       return;
     }

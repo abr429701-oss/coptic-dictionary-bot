@@ -275,6 +275,37 @@ test("button → 3 captioned voices + poll → correct vote → record → next 
   assert.equal(JSON.stringify(record).includes("rec1"), false);
 });
 
+test("finishing a quiz posts the grade to the Shafawy sheet (fire-and-forget)", { skip: !hasFfmpeg }, async () => {
+  const kv = fakeKv();
+  const kvEnv = { ...env, USERS: kv, SHAFAWY_SHEET_URL: "https://script.google.com/macros/s/SHAFAWY/exec", SHAFAWY_SHEET_SECRET: "shafawy-test-secret" };
+  // The admin's registry entry (by phone) is the identity source of
+  // truth: its name + code must land in the Sheet, not the Telegram
+  // display name.
+  seedAdmin(kv, { getcodePhone: "201207829388" });
+  kv.store.set("getcode:registry:201207829388", { name: "اختبار شفوي", code: "85967151", updatedAt: "2026-11-29T00:00:00.000Z" });
+
+  await say(kvEnv, ADMIN, ORAL_QUIZ_BUTTON);
+  // 4 words: correct vote + valid recording each → 8/8.
+  for (let i = 0; i < 4; i++) {
+    const state = quizState(kv);
+    await vote(kvEnv, ADMIN, state.pollId, state.correctPos);
+    const calls = await sendVoice(kvEnv, ADMIN, { file_id: `rec${i}`, duration: 4, file_size: 5000 });
+    if (i !== 3) continue;
+    const sheetCalls = calls.filter((c) => c.url === "https://script.google.com/macros/s/SHAFAWY/exec");
+    assert.equal(sheetCalls.length, 1, "exactly one Sheet POST at finish");
+    const body = sheetCalls[0].payload;
+    assert.equal(body.secret, "shafawy-test-secret");
+    assert.equal(body.name, "اختبار شفوي", "registry name wins over the Telegram name");
+    assert.equal(body.code, "85967151");
+    assert.equal(body.lesson, "الدرس الاول");
+    assert.equal(body.score, 8);
+    assert.equal(body.total, 8);
+    assert.match(body.date, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    assert.equal(body.platform, "تلجرام");
+    assert.match(sentTexts(calls), /جبت 8 من 8 درجة/, "the result message still arrives");
+  }
+});
+
 test("voice before the poll is answered gets a hint and the poll stays open", { skip: !hasFfmpeg }, async () => {
   const kv = fakeKv();
   const kvEnv = { ...env, USERS: kv };
