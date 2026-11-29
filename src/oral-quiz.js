@@ -19,6 +19,14 @@
 // Trial scope: lesson m_learn_l1_03 (الدرس الاول) only, 4 words, 8 marks.
 // The admin's recordings live in the public R2 bucket coptic-lessons under
 // oral-quiz/l1-03/; the mapping word → files is data/oral-quiz.json.
+//
+// Self-service (2026-11-29, /addquiz — see src/oral-quiz-builder.js):
+// the admin adds quizzes himself from the bot, for any lesson with a ورقة
+// شفوي. Those words live in the UserStore DO, not in the bundled JSON —
+// the Worker has NO R2 write binding, so builder audio is stored in the
+// DO as base64 (one key per variant, ~11 KB each, well under the 128 KB
+// per-value limit). loadQuizLesson() reads the DO record first and falls
+// back to the bundled JSON (L1_03 only) when a lesson has no DO record.
 
 import quizData from "../data/oral-quiz.json" with { type: "json" };
 
@@ -31,7 +39,80 @@ export const ORAL_QUIZ_POLL_OPTIONS = ["الأولى", "التانية", "الت
 export const ORAL_QUIZ_SLOT_CAPTIONS = ["١", "٢", "٣"];
 export const ORAL_QUIZ_RESULT_PREFIX = "oral:quiz:";
 export const ORAL_QUIZ_CANCEL_TEXT = "✅ تم إلغاء اختبار الشفوي.";
-export const ORAL_QUIZ_NO_LESSON_TEXT = "افتح درس «الدرس الاول» في المستوى الأول، وبعدين اضغط «🎙 اختبار الشفوي».";
+export const ORAL_QUIZ_NO_LESSON_TEXT = "افتح درس فيه اختبار شفوي الأول، وبعدين اضغط «🎙 اختبار الشفوي» — أو ضيف اختبار للدرس بـ /addquiz.";
+
+// DO keys. The lesson record is text-only (word list); each variant's
+// audio is its own key so no value approaches the 128 KB per-value limit.
+export const ORAL_QUIZ_DATA_PREFIX = "oral:quizdata:";
+export function quizDataKey(lessonId) {
+  return `${ORAL_QUIZ_DATA_PREFIX}${lessonId}`;
+}
+
+export function quizAudioKey(lessonId, wordId, slot) {
+  return `oral:quiz-audio:${lessonId}:${wordId}:${slot}`;
+}
+
+// Binary ↔ base64 for DO storage (storeCall is JSON). Voices are ~8 KB,
+// so the chunked fromCharCode loop stays far under argument limits.
+export function bytesToBase64(bytes) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes ?? []);
+  let text = "";
+  for (let i = 0; i < data.length; i += 0x8000) text += String.fromCharCode.apply(null, data.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
+export function base64ToBytes(b64) {
+  const text = atob(String(b64 ?? ""));
+  const out = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
+  return out;
+}
+
+// The lesson record the builder writes: { lessonId, lessonTitle, words }.
+// words[i].files are DO audio keys, files[0] always the correct one.
+export async function loadQuizData(storeCall, lessonId) {
+  if (!storeCall || !lessonId) return null;
+  try {
+    const value = (await storeCall({ op: "get", key: quizDataKey(lessonId) })).value ?? null;
+    return value && typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveQuizData(storeCall, lessonId, data) {
+  if (!storeCall || !lessonId) return null;
+  await storeCall({ op: "put", key: quizDataKey(lessonId), value: data });
+  return data;
+}
+
+// Load a lesson's quiz: the DO record first (builder-added words, audio in
+// the DO), else the bundled JSON for the trial lesson (audio on R2), else
+// an empty word list. Every word carries `source` so the audio fetcher
+// knows where its variants live.
+export async function loadQuizLesson(storeCall, lessonId) {
+  const id = String(lessonId ?? "");
+  const data = await loadQuizData(storeCall, id);
+  if (data && Array.isArray(data.words) && data.words.length) {
+    return {
+      lessonId: id,
+      lessonTitle: String(data.lessonTitle ?? id),
+      words: data.words.map((w) => ({ word: String(w?.word ?? ""), wordId: String(w?.wordId ?? ""), files: Array.isArray(w?.files) ? w.files.slice(0, 3) : [], source: "do" })),
+    };
+  }
+  if (id === ORAL_QUIZ_LESSON_ID) {
+    return {
+      lessonId: id,
+      lessonTitle: quizLessonTitle(),
+      words: quizWords().map((w) => ({ word: w.word, wordId: "", files: Array.isArray(w?.files) ? w.files.slice(0, 3) : [], source: "r2" })),
+    };
+  }
+  return { lessonId: id, lessonTitle: id, words: [] };
+}
+
+export async function quizHasData(storeCall, lessonId) {
+  return (await loadQuizLesson(storeCall, lessonId)).words.length > 0;
+}
 
 // Variant 0 is always the correct pronunciation; 1 and 2 are the wrong ones.
 export function quizWords() {
@@ -46,8 +127,8 @@ export function quizWordUrl(file) {
   return `${ORAL_QUIZ_R2_BASE}/${String(file ?? "").replace(/^\/+/u, "")}`;
 }
 
-export function quizTotalMarks() {
-  return quizWords().length * ORAL_QUIZ_MARKS_PER_WORD;
+export function quizTotalMarks(words = quizWords()) {
+  return (Array.isArray(words) ? words.length : 0) * ORAL_QUIZ_MARKS_PER_WORD;
 }
 
 // Shuffle the 3 variant indices so the correct recording lands in a random
@@ -63,9 +144,9 @@ export function shuffleQuizOrder(random = Math.random) {
   return { order, correctPos: order.indexOf(0) };
 }
 
-export function newQuizState({ attempt, wordIndex, order, correctPos, pollId = null, pollMessageId = null, awaiting = "poll", marks = [] }) {
+export function newQuizState({ lessonId = ORAL_QUIZ_LESSON_ID, attempt, wordIndex, order, correctPos, pollId = null, pollMessageId = null, awaiting = "poll", marks = [] }) {
   return {
-    lessonId: ORAL_QUIZ_LESSON_ID,
+    lessonId,
     attempt,
     wordIndex,
     order,
@@ -106,12 +187,12 @@ export function quizRejectedText(word, reason) {
   return `⚠️ التسجيل مش واضح — انطق كلمة ${word} وسجّل تاني.`;
 }
 
-export function quizFinalText(score, total, marks) {
-  const lines = [`🏁 خلصت اختبار الشفوي لدرس «${quizLessonTitle()}»!`, `جبت ${score} من ${total} درجة.`, ""];
-  const words = quizWords();
-  for (let i = 0; i < words.length; i += 1) {
+export function quizFinalText(score, total, marks, words = quizWords(), lessonTitle = quizLessonTitle()) {
+  const lines = [`🏁 خلصت اختبار الشفوي لدرس «${lessonTitle}»!`, `جبت ${score} من ${total} درجة.`, ""];
+  const list = Array.isArray(words) ? words : [];
+  for (let i = 0; i < list.length; i += 1) {
     const mark = marks?.[i] ?? { poll: 0, record: 0 };
-    lines.push(`${words[i].word}: ${(mark.poll ?? 0) + (mark.record ?? 0)}/2`);
+    lines.push(`${list[i].word}: ${(mark.poll ?? 0) + (mark.record ?? 0)}/2`);
   }
   return lines.join("\n");
 }
@@ -159,4 +240,23 @@ export async function fetchVariantAudio(fetchImpl, url) {
   } catch {
     return null;
   }
+}
+
+// Fetch one variant of a loaded word, from wherever it lives: the DO
+// (builder-added words — files[i] is a DO audio key holding base64) or R2
+// (bundled trial words — files[i] is a filename). Null on any failure.
+export async function fetchQuizVariantAudio(fetchImpl, storeCall, entry, variantIndex) {
+  const file = entry?.files?.[variantIndex];
+  if (!file) return null;
+  if (entry?.source === "do") {
+    try {
+      const value = (await storeCall({ op: "get", key: file })).value ?? null;
+      if (typeof value !== "string" || !value) return null;
+      const bytes = base64ToBytes(value);
+      return bytes?.length ? bytes.buffer : null;
+    } catch {
+      return null;
+    }
+  }
+  return fetchVariantAudio(fetchImpl, quizWordUrl(file));
 }
