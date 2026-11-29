@@ -97,7 +97,10 @@ export async function loadQuizLesson(storeCall, lessonId) {
     return {
       lessonId: id,
       lessonTitle: String(data.lessonTitle ?? id),
-      words: data.words.map((w) => ({ word: String(w?.word ?? ""), wordId: String(w?.wordId ?? ""), files: Array.isArray(w?.files) ? w.files.slice(0, 3) : [], source: "do" })),
+      // A word's source is stored per word: builder words are "do"
+      // (audio keys in the DO); materialized bundled words keep "r2"
+      // (filenames on R2) until one of their voices is replaced.
+      words: data.words.map((w) => ({ word: String(w?.word ?? ""), wordId: String(w?.wordId ?? ""), files: Array.isArray(w?.files) ? w.files.slice(0, 3) : [], source: w?.source === "r2" ? "r2" : "do" })),
     };
   }
   if (id === ORAL_QUIZ_LESSON_ID) {
@@ -112,6 +115,78 @@ export async function loadQuizLesson(storeCall, lessonId) {
 
 export async function quizHasData(storeCall, lessonId) {
   return (await loadQuizLesson(storeCall, lessonId)).words.length > 0;
+}
+
+// The lesson record the editor works on: the DO record when one exists,
+// else a record built from the loaded lesson (bundled words keep source
+// "r2" + R2 filenames). Every word gets a wordId (bundled words have
+// none). The caller saves it with saveQuizData() after editing. Returns
+// null when the lesson has no quiz words at all.
+export async function materializeQuizRecord(storeCall, lessonId) {
+  const lesson = await loadQuizLesson(storeCall, lessonId);
+  if (!lesson.words.length) return null;
+  return {
+    lessonId: lesson.lessonId,
+    lessonTitle: lesson.lessonTitle,
+    // Bundled words have no wordId — assign index ids (w0, w1, …).
+    // Index ids are deterministic across calls, so an edit state holding
+    // one still matches the record the voice/delete step loads later;
+    // builder wordIds are timestamp-based and can never collide with
+    // them. Once saved, the record's wordIds persist as stored.
+    words: lesson.words.map((w, i) => ({
+      word: w.word,
+      wordId: w.wordId || `w${i}`,
+      files: [...w.files],
+      source: w.source,
+    })),
+  };
+}
+
+export const ORAL_QUIZ_LIST_LIMIT = 100;
+
+export async function listQuizResults(storeCall) {
+  if (!storeCall) return [];
+  try {
+    const res = await storeCall({ op: "listprefix", key: ORAL_QUIZ_RESULT_PREFIX, limit: ORAL_QUIZ_LIST_LIMIT });
+    return Array.isArray(res?.entries) ? res.entries : [];
+  } catch {
+    return [];
+  }
+}
+
+export function quizAlreadyDoneText(lessonTitle, score, total) {
+  return `✅ انت خلصت اختبار الشفوي لدرس «${lessonTitle}» قبل كده — جبت ${score} من ${total} درجة.\nالاختبار الشفوي لكل درس بيتعمل مرة واحدة بس.`;
+}
+
+// One attempt per lesson (2026-11-29): true when the student already
+// has a COMPLETED result for the lesson. An abandoned attempt (state
+// but no saved result) does not count.
+export async function quizLessonCompleted(storeCall, userId, lessonId) {
+  const done = (await getOralQuizResult(storeCall, userId))?.lessons?.[String(lessonId)];
+  return done ? { score: done.score ?? 0, total: done.total ?? 0 } : null;
+}
+
+// Admin list of saved grades: entries are {key, value} from
+// listQuizResults; titleOf maps a lesson id to its display title.
+export function formatQuizResults(entries, titleOf) {
+  const rows = (entries ?? [])
+    .map(({ key, value }) => ({ userId: String(key ?? "").slice(ORAL_QUIZ_RESULT_PREFIX.length), name: value?.name ?? "", lessons: value?.lessons ?? {} }))
+    .filter((row) => Object.keys(row.lessons).length)
+    .sort((a, b) => String(a.name ?? "").localeCompare(String(b.name ?? ""), "ar"));
+  if (!rows.length) return "🎙 لسه مفيش حد خلّص اختبار شفوي.";
+  const totalMarks = rows.reduce((sum, row) => sum + Object.values(row.lessons).reduce((s, l) => s + (l?.score ?? 0), 0), 0);
+  const lines = [`🎙 درجات الاختبار الشفوي — ${rows.length} طالب، مجموع الدرجات ${totalMarks}`, ""];
+  let shown = 0;
+  for (const row of rows) {
+    const who = row.name ? `${row.name} (🆔 ${row.userId})` : `🆔 ${row.userId}`;
+    const parts = Object.entries(row.lessons).map(([lessonId, lesson]) => `«${titleOf(lessonId)}»: ${lesson?.score ?? 0}/${lesson?.total ?? 0}`);
+    const line = `• ${who} — ${parts.join("، ")}`;
+    if ([...lines, line].join("\n").length > 3800) break;
+    lines.push(line);
+    shown += 1;
+  }
+  if (shown < rows.length) lines.push(`…و ${rows.length - shown} طالب آخرين (القائمة طويلة).`);
+  return lines.join("\n");
 }
 
 // Variant 0 is always the correct pronunciation; 1 and 2 are the wrong ones.
