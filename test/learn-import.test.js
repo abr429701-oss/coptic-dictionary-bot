@@ -7,6 +7,10 @@ import worker, { UserStore, LEARN_IMPORT_CANCEL_KEY } from "../src/index.js";
 import { MENUS_KEY, VIDEO_MENU_ID, normalizeMenus } from "../src/menu-builder.js";
 import { LEARN_LEVELS, LEARN_MANIFEST_VERSION } from "../src/learn-manifest.js";
 import {
+  FINAL_EXAM_L1_BUTTON,
+  FINAL_EXAM_L2_BUTTON,
+  FINAL_EXAM_L1_TEXT,
+  FINAL_EXAM_L2_TEXT,
   LEARN_IMPORT_KEY,
   learnUploadItems,
   learnItemKey,
@@ -490,7 +494,8 @@ test("learn-import: empty state builds no menus, partial state builds only compl
   const items = learnUploadItems();
   for (const item of items.slice(0, 10)) partial.items[item.key] = { status: "done", fileId: `FID_${item.key}` };
   ({ menus, counts } = buildLearnMenus(LEARN_LEVELS, partial));
-  assert.deepEqual(counts, { levels: 1, lessons: 6, buttons: 11 });
+  // 6 lesson buttons + get-code + final-exam + cert + search + back + home.
+  assert.deepEqual(counts, { levels: 1, lessons: 6, buttons: 12 });
   assert.equal(menus.length, 1);
   assert.equal(menus[0].id, "m_learn_l1");
   assert.equal(menus[0].parentId, null);
@@ -517,11 +522,11 @@ test("learn-import: full state builds exactly 2 menus, rebuild is identical (no 
   const second = buildLearnMenus(LEARN_LEVELS, fullState());
   assert.deepEqual(first, second);
   assert.equal(first.menus.length, 2);
-  assert.deepEqual(first.counts, { levels: 2, lessons: 27, buttons: 36 });
+  assert.deepEqual(first.counts, { levels: 2, lessons: 27, buttons: 38 });
   const l1 = first.menus.find((m) => m.id === "m_learn_l1");
   const l2 = first.menus.find((m) => m.id === "m_learn_l2");
-  assert.equal(l1.buttons.length, 22);
-  assert.equal(l2.buttons.length, 14);
+  assert.equal(l1.buttons.length, 23);
+  assert.equal(l2.buttons.length, 15);
   const buttons = first.menus.flatMap((m) => m.buttons);
   const lessonButtons = buttons.filter((b) => b.kind === "lesson");
   assert.equal(lessonButtons.length, 27);
@@ -622,6 +627,38 @@ test("learn-import: merge keeps existing menus, stale lesson submenus are droppe
   const withCi = mergeMenus(merged, [{ id: "learn_root", title: "📚 دروس اللغة القبطية", text: "x", parentId: null, buttons: [] }]);
   assert.ok(withCi.menus.some((m) => m.id === "learn_root"));
   assert.ok(withCi.menus.some((m) => m.id === "m_learn_l1"));
+});
+
+test("learn-import: final-exam buttons sit right after the last lesson, before the certificate button", () => {
+  const { menus } = buildLearnMenus(LEARN_LEVELS, fullState());
+  const l1 = menus.find((m) => m.id === "m_learn_l1");
+  const l2 = menus.find((m) => m.id === "m_learn_l2");
+  const labels1 = l1.buttons.map((b) => b.label);
+  const labels2 = l2.buttons.map((b) => b.label);
+  const exam1 = labels1.indexOf(FINAL_EXAM_L1_BUTTON);
+  assert.ok(exam1 === labels1.indexOf("المراجعة النهائية الرابعة") + 1, "L1 exam sits right after the fourth final review");
+  assert.equal(l1.buttons[exam1].kind, "command");
+  assert.equal(l1.buttons[exam1].command, "/finalexam1");
+  assert.equal(labels1[exam1 + 1], "الحصول على شهادة المستوى الأول");
+  const exam2 = labels2.indexOf(FINAL_EXAM_L2_BUTTON);
+  assert.ok(exam2 === labels2.indexOf("المراجعة النهائية الثانية") + 1, "L2 exam sits right after the second final review");
+  assert.equal(l2.buttons[exam2].kind, "command");
+  assert.equal(l2.buttons[exam2].command, "/finalexam2");
+  assert.equal(labels2[exam2 + 1], "الحصول على شهادة المستوى الثاني");
+});
+
+test("learn-import: tapping a final-exam button or typing its command sends the exact link text", async () => {
+  const kvEnv = { ...env, USERS: fakeKv() };
+  const { menus } = buildLearnMenus(LEARN_LEVELS, fullState());
+  kvEnv.USERS.store.set(MENUS_KEY, { menus });
+  await sayMsg(kvEnv, 57, "/menu");
+  await sayMsg(kvEnv, 57, "المستوى الأول");
+  const tapCalls = await sayMsg(kvEnv, 57, FINAL_EXAM_L1_BUTTON);
+  assert.ok(messageTexts(tapCalls).some((t) => t === FINAL_EXAM_L1_TEXT), "tapping the L1 button sends the L1 link text");
+  const typedCalls = await sayMsg(kvEnv, 57, "/finalexam2");
+  assert.ok(messageTexts(typedCalls).some((t) => t === FINAL_EXAM_L2_TEXT), "typing /finalexam2 sends the L2 link text");
+  const typed1Calls = await sayMsg(kvEnv, 57, "/finalexam1");
+  assert.ok(messageTexts(typed1Calls).some((t) => t === FINAL_EXAM_L1_TEXT), "typing /finalexam1 sends the L1 link text");
 });
 
 test("learn-import: level menus carry a search button right after the certificate button", () => {
@@ -811,8 +848,8 @@ test("learn-import: /importlearn status, one run imports everything, non-admin r
   assert.equal(menus.filter((m) => String(m.id).startsWith("m_learn_")).length, 2, "exactly the two level menus");
   const l1 = menus.find((m) => m.id === "m_learn_l1");
   const l2 = menus.find((m) => m.id === "m_learn_l2");
-  assert.equal(l1.buttons.length, 22);
-  assert.equal(l2.buttons.length, 14);
+  assert.equal(l1.buttons.length, 23);
+  assert.equal(l2.buttons.length, 15);
   assert.ok(l1.buttons.filter((b) => b.kind === "lesson").every((b) => b.lessonId), "level buttons are single lesson buttons");
   assert.equal(l1.buttons.at(-4).command, "/cert1", "the certificate button sits above Search/Back/Home");
   assert.equal(l1.buttons.at(-3).command, "/search", "the search button sits between the certificate button and Back");
@@ -842,7 +879,7 @@ test("learn-import: failed upload is reported and retried on the next run", asyn
   let state = storedState(kvEnv);
   assert.equal(state.items[items[1].key].status, "failed");
   // Only the failed lesson is missing its button; the other 26 are there.
-  assert.equal(storedMenus(kvEnv).find((m) => m.id === "m_learn_l1").buttons.length, 21);
+  assert.equal(storedMenus(kvEnv).find((m) => m.id === "m_learn_l1").buttons.length, 22);
 
   // The next run retries ONLY the failed item (done items are not re-uploaded).
   calls = await sayMsg(kvEnv, ADMIN, "/importlearn");
@@ -851,7 +888,7 @@ test("learn-import: failed upload is reported and retried on the next run", asyn
   state = storedState(kvEnv);
   assert.equal(state.items[items[1].key].status, "done");
   assert.equal(Object.values(state.items).filter((i) => i.status === "failed").length, 0);
-  assert.equal(storedMenus(kvEnv).find((m) => m.id === "m_learn_l1").buttons.length, 22);
+  assert.equal(storedMenus(kvEnv).find((m) => m.id === "m_learn_l1").buttons.length, 23);
 });
 
 test("learn-import: a manual /importlearn refuses while another run holds the lock", async () => {
@@ -934,7 +971,7 @@ test("learn-import: /importlearn on an already-complete import still rebuilds me
   assert.ok(!menus.some((m) => m.id === "m_learn_l1_01"), "old lesson submenu must be gone");
   assert.ok(!menus.some((m) => m.id === "m_learn_l2_06"), "old lesson submenu must be gone");
   const l1 = menus.find((m) => m.id === "m_learn_l1");
-  assert.equal(l1.buttons.length, 22);
+  assert.equal(l1.buttons.length, 23);
   assert.ok(l1.buttons.filter((b) => b.kind === "lesson").every((b) => b.lessonId), "level buttons are single lesson buttons");
   assert.ok(!menus.flatMap((m) => m.buttons ?? []).some((b) => b.kind === "submenu" && String(b.targetMenuId ?? "").startsWith("m_learn_l1_")), "no old submenu buttons remain");
 });

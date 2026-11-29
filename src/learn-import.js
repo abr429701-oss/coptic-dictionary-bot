@@ -43,6 +43,20 @@ export const LEARN_GET_CODE_TEXT = `علشان تجيب الرقم الكودي 
 
 ملاحظة هامة جداً:
 يجب تسجيل الرقم (201207829388+) في جهات اتصالك قبل الدخول على الرابط.`;
+// Final-exam buttons (2026-11-29): one per level, right after the last
+// lesson button (Level 1: «المراجعة النهائية الرابعة»; Level 2:
+// «المراجعة النهائية الثانية») and before the certificate button.
+// Tapping one sends the exam link text (the user's exact wording and
+// links). The buttons live in buildLearnMenus (code), not in the
+// manifest — the manifest is regenerated from the Sheet and would wipe
+// a hand-added entry.
+export const FINAL_EXAM_L1_BUTTON = "الامتحان النهائي المستوى الأول";
+export const FINAL_EXAM_L2_BUTTON = "الامتحان النهائي المستوى الثاني";
+export const FINAL_EXAM_L1_COMMAND = "/finalexam1";
+export const FINAL_EXAM_L2_COMMAND = "/finalexam2";
+export const FINAL_EXAM_L1_TEXT = "يمكن الدخول على الامتحان النهائي للمستوى الأول عن طريق هذا الرابط: https://is.gd/bAORp1";
+export const FINAL_EXAM_L2_TEXT = "يمكن الدخول على الامتحان النهائي للمستوى الثاني عن طريق هذا الرابط: https://is.gd/KJUjDl";
+
 // Telegram Bot API refuses file uploads over 50MB; every manifest file is
 // under 21MB, but the guard stays so a future file fails loudly, not silently.
 export const LEARN_MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -267,6 +281,15 @@ export function buildLearnMenus(levels = LEARN_LEVELS, state = emptyImportState(
         command: "/getcode",
       });
     }
+    // The final-exam button sits right after the last lesson button
+    // (Level 1: «المراجعة النهائية الرابعة»; Level 2: «المراجعة
+    // النهائية الثانية») and before the certificate button (2026-11-29).
+    lessonButtons.push({
+      id: `b_${level.id}_finalexam`,
+      label: isLevel2 ? FINAL_EXAM_L2_BUTTON : FINAL_EXAM_L1_BUTTON,
+      kind: "command",
+      command: isLevel2 ? FINAL_EXAM_L2_COMMAND : FINAL_EXAM_L1_COMMAND,
+    });
     // The certificate button sits ABOVE the two nav buttons (not last):
     // it asks for the student's code and fetches the level certificate
     // (see src/certificates.js). No level picker is needed — the level

@@ -993,6 +993,8 @@ async function runMenuCommand(env, chatId, userId, command) {
   if (command === "/search") { await beginSearchMode(env, chatId, userId); return; }
   if (command === "/cert1") { await beginCertFlow(env, chatId, userId, "0"); return; }
   if (command === "/cert2") { await beginCertFlow(env, chatId, userId, "1"); return; }
+  if (command === "/finalexam1") { await telegram(env, "sendMessage", { chat_id: chatId, text: FINAL_EXAM_L1_TEXT }); return; }
+  if (command === "/finalexam2") { await telegram(env, "sendMessage", { chat_id: chatId, text: FINAL_EXAM_L2_TEXT }); return; }
   if (command === "/getcode") { await beginGetCodeFlow(env, chatId, userId); return; }
   if (command === "/random") {
     const index = Math.floor(Math.random() * records.length);
@@ -1934,7 +1936,7 @@ import { MENUS_KEY, BUTTON_KINDS, MEDIA_KINDS, KIND_LABELS, ALLOWED_COMMANDS, VI
 import { createMenuStudio, resolveMenuLabel, buildReplyMenuKeyboard, buildRootReplyKeyboard, STUDIO_HOME_LABEL } from "./menu-studio.js";
 import { getHiddenUi, setHiddenUi, toggleHiddenUi, stripHiddenCommands, stripHiddenReplyKeyboard, stripHiddenInlineKeyboard, isHiddenReplyText, isHiddenCommandText } from "./ui-visibility.js";
 import { LEARN_LEVELS } from "./learn-manifest.js";
-import { LEARN_IMPORT_KEY, LEARN_GET_CODE_TEXT, learnUploadItems, emptyImportState, normalizeImportState, importProgress, learnPendingItems, learnManifestHash, isImportStateTrusted, learnItemKey, findLearnLesson, learnLessonSendPlan, buildLearnMenus, mergeMenus, uploadLearnFile, runImportUploads, parseImportLearnArg, learnImportStartText, learnProgressText } from "./learn-import.js";
+import { LEARN_IMPORT_KEY, LEARN_GET_CODE_TEXT, FINAL_EXAM_L1_TEXT, FINAL_EXAM_L2_TEXT, learnUploadItems, emptyImportState, normalizeImportState, importProgress, learnPendingItems, learnManifestHash, isImportStateTrusted, learnItemKey, findLearnLesson, learnLessonSendPlan, buildLearnMenus, mergeMenus, uploadLearnFile, runImportUploads, parseImportLearnArg, learnImportStartText, learnProgressText } from "./learn-import.js";
 import { ORAL_RECORD_BUTTON, lessonHasOral, findOralLesson, oralLessonTitle, validateOralVoice, getOralAttendance, markOralAttendance, listOralAttendance, oralPromptText, oralAcceptedText, oralRejectedText, ORAL_ALREADY_TEXT, ORAL_CANCEL_TEXT, ORAL_NO_LESSON_TEXT, ORAL_LESSON_HAS_NO_ORAL_TEXT, oralOwnListText, oralAdminListText } from "./oral-attendance.js";
 import { ORAL_QUIZ_BUTTON, ORAL_QUIZ_LESSON_ID, ORAL_QUIZ_SLOT_CAPTIONS, ORAL_QUIZ_POLL_OPTIONS, quizTotalMarks, shuffleQuizOrder, newQuizState, buildQuizPollPayload, quizPollFeedbackText, quizRecordPromptText, quizRejectedText, quizFinalText, getOralQuizResult, saveOralQuizResult, ORAL_QUIZ_CANCEL_TEXT, ORAL_QUIZ_NO_LESSON_TEXT, loadQuizLesson, loadQuizData, saveQuizData, quizHasData, fetchQuizVariantAudio, quizAudioKey, materializeQuizRecord, listQuizResults, quizAlreadyDoneText, quizLessonCompleted, formatQuizResults } from "./oral-quiz.js";
 import { ORAL_QUIZ_BUILD_MORE_BUTTON, ORAL_QUIZ_BUILD_DONE_BUTTON, ORAL_QUIZ_BUILD_CANCEL_TEXT, ORAL_QUIZ_BUILD_VOICE_STEPS, newBuildState, oralQuizLessonOptions, buildLessonPickerKeyboard, buildCorrectPickerKeyboard, buildMoreKeyboard, buildWordPromptText, buildVoicePromptText, buildCorrectPromptText, buildVoiceRejectedText, buildSavedText, buildDoneText, orderAudioKeys, downloadTelegramVoice, saveQuizAudio, deleteQuizAudio, appendQuizWord, ORAL_QUIZ_EDIT_REPLACE_BUTTON, ORAL_QUIZ_EDIT_DELETE_BUTTON, ORAL_QUIZ_EDIT_DONE_BUTTON, ORAL_QUIZ_EDIT_CONFIRM_DELETE_BUTTON, ORAL_QUIZ_EDIT_KEEP_BUTTON, ORAL_QUIZ_EDIT_CANCEL_TEXT, newEditState, buildWordPickerKeyboard, buildEditActionKeyboard, buildSlotPickerKeyboard, slotFromLabel, slotLabel, editReplacePromptText, editReplacedText, editDeleteConfirmText, editDeletedText, editDoneText, materializeWordToDo } from "./oral-quiz-builder.js";
@@ -9674,6 +9676,7 @@ async function handleUpdate(update, env, ctx) {
   if (text === "/dailyquiz") { await beginQuizV2(env, message.chat.id, dailyQuizType()); return; }
   if (text === "/help") { await sendHelp(env, message.chat.id); return; }
   if (text === "/cert1" || text === "/cert2") { await beginCertFlow(env, message.chat.id, userId, text === "/cert1" ? "0" : "1"); return; }
+  if (text === "/finalexam1" || text === "/finalexam2") { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: text === "/finalexam1" ? FINAL_EXAM_L1_TEXT : FINAL_EXAM_L2_TEXT }); return; }
   if (text === "/getcode") { await beginGetCodeFlow(env, message.chat.id, userId); return; }
   if (text === "/learnhere" || text === "/menu") { await sendRootMenus(env, message.chat.id, userId); return; }
   if (text === "/search") { await beginSearchMode(env, message.chat.id, userId); return; }
