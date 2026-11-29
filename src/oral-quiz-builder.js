@@ -25,7 +25,7 @@
 // so far for the unfinished word.
 
 import { LEARN_LEVELS } from "./learn-manifest.js";
-import { lessonHasOral, oralLessonTitle } from "./oral-attendance.js";
+import { lessonHasOral, oralLessonTitle } from "./oral-quiz.js";
 import { ORAL_QUIZ_POLL_OPTIONS, quizAudioKey, quizDataKey, bytesToBase64, base64ToBytes, loadQuizData, saveQuizData } from "./oral-quiz.js";
 
 export const ORAL_QUIZ_BUILD_MORE_BUTTON = "➕ كلمة تانية";

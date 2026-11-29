@@ -6,14 +6,15 @@
 // (user 2026-11-28, reversing the 2026-11-23 rule): the lesson view
 // shows only that lesson's item buttons + small nav, and "🔙 رجوع"
 // brings the level menu (the lesson list) back. The admin-only
-// "🎙 سجّل الشفوي" record button is untouched.
+// "🎙 سجّل الشفوي" record button was REMOVED (2026-11-29, oral
+// attendance deleted); the "🗣 الشفوي" photo item is unchanged.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker, { UserStore } from "../src/index.js";
-import { ORAL_RECORD_BUTTON } from "../src/oral-attendance.js";
+
 
 const token = "test-token";
 const secret = "test-secret-should-be-long-enough";
@@ -125,7 +126,7 @@ function seedL1(kvEnv, userId, extra = {}) {
   seedImportState(kvEnv, { "m_learn_l1_03:video": "vid-l1-03", "m_learn_l1_03:oral": "photo-l1-03-oral", "m_learn_l1_02:video": "vid-l1-02" });
 }
 
-test("lesson tap sends ONLY the video; keyboard has both item buttons, no record button for a student", async () => {
+test("lesson tap sends ONLY the video; keyboard has both item buttons, no attendance record button for a student", async () => {
   const kvEnv = { ...env, USERS: fakeKv() };
   seedL1(kvEnv, STUDENT);
   const calls = await say(kvEnv, STUDENT, L1_03_LABEL, 101);
@@ -135,7 +136,7 @@ test("lesson tap sends ONLY the video; keyboard has both item buttons, no record
   assert.ok(!messages(calls).some((m) => String(m.text ?? "").includes("docs.google.com/forms")), "the exam link is NOT auto-sent");
   const videoCall = videos(calls)[0];
   assert.ok(keyboardHasRow(videoCall, "🗣 الشفوي", "📝 الامتحان الإلكتروني"), "both item buttons are on the keyboard");
-  assert.ok(!keyboardHas(videoCall, ORAL_RECORD_BUTTON), "the admin-only record button stays hidden from students");
+  assert.ok(!keyboardHas(videoCall, "🎙 سجّل الشفوي"), "no attendance record button (feature removed 2026-11-29)");
   assert.ok(!keyboardHas(videoCall, L1_03_LABEL), "the lesson list hides while a lesson plays");
   assert.ok(!keyboardHas(videoCall, L1_02_LABEL), "no other lesson button shows either");
 });
@@ -213,16 +214,13 @@ test("oral button when the photo is not imported answers plainly", async () => {
   assert.equal(photos(calls).length, 0, "no photo is sent");
 });
 
-test("admin still sees the record button and the record flow still works", async () => {
+test("admin no longer sees an attendance record button (removed 2026-11-29)", async () => {
   const kvEnv = { ...env, USERS: fakeKv() };
   seedL1(kvEnv, ADMIN);
   const calls = await say(kvEnv, ADMIN, L1_03_LABEL, 101);
   const videoCall = videos(calls)[0];
-  assert.ok(keyboardHas(videoCall, ORAL_RECORD_BUTTON), "the admin sees the record button");
-  assert.ok(keyboardHasRow(videoCall, "🗣 الشفوي", "📝 الامتحان الإلكتروني"), "the admin also sees both item buttons");
-  const recordCalls = await say(kvEnv, ADMIN, ORAL_RECORD_BUTTON, 102);
-  assert.match(messages(recordCalls).map((m) => m.text).join("\n"), /3 كلمات/, "the record flow still opens");
-  assert.equal(kvEnv.USERS.store.get(`user:${ADMIN}`).oralAwaiting, "m_learn_l1_03");
+  assert.ok(!keyboardHas(videoCall, "🎙 سجّل الشفوي"), "no attendance record button for the admin either");
+  assert.ok(keyboardHasRow(videoCall, "🗣 الشفوي", "📝 الامتحان الإلكتروني"), "the admin still sees both item buttons");
 });
 
 test("L2 lesson tap: video only; keyboard has summary + exercise, no oral, no exam", async () => {

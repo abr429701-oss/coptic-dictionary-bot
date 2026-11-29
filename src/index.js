@@ -430,7 +430,7 @@ async function sendRootMenus(env, chatId, userId = chatId) {
   // text must search the dictionary again instead of being read as a code,
   // a name or a phone number.
   const rootUser = await getUser(env, userId);
-  if (rootUser?.certAwaiting || rootUser?.getcodeStep || rootUser?.getcodeScreenshotAwaiting || rootUser?.copticNameAwaiting || rootUser?.translateAwaiting || rootUser?.oralAwaiting || rootUser?.oralQuiz || rootUser?.oralQuizBuild || rootUser?.oralQuizEdit) await saveUser(env, userId, { ...rootUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
+  if (rootUser?.certAwaiting || rootUser?.getcodeStep || rootUser?.getcodeScreenshotAwaiting || rootUser?.copticNameAwaiting || rootUser?.translateAwaiting || rootUser?.oralQuiz || rootUser?.oralQuizBuild || rootUser?.oralQuizEdit) await saveUser(env, userId, { ...rootUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
   const stored = await loadMenus(env);
   const roots = rootMenus(stored);
   if (!roots.length) {
@@ -448,7 +448,7 @@ async function sendRootMenus(env, chatId, userId = chatId) {
 // searches the dictionary instead of being read as a code or a menu tap.
 async function beginSearchMode(env, chatId, userId) {
   const searchUser = await getUser(env, userId);
-  if (searchUser?.certAwaiting || searchUser?.getcodeStep || searchUser?.getcodeScreenshotAwaiting || searchUser?.copticNameAwaiting || searchUser?.translateAwaiting || searchUser?.oralAwaiting || searchUser?.oralQuiz || searchUser?.oralQuizBuild || searchUser?.oralQuizEdit) await saveUser(env, userId, { ...searchUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
+  if (searchUser?.certAwaiting || searchUser?.getcodeStep || searchUser?.getcodeScreenshotAwaiting || searchUser?.copticNameAwaiting || searchUser?.translateAwaiting || searchUser?.oralQuiz || searchUser?.oralQuizBuild || searchUser?.oralQuizEdit) await saveUser(env, userId, { ...searchUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
   await setMenuNav(env, userId, null);
   await telegram(env, "sendMessage", { chat_id: chatId, text: "🔍 اكتب الكلمة للبحث في القاموس.", reply_markup: { remove_keyboard: true } });
 }
@@ -1090,13 +1090,6 @@ async function lessonKeyboards(env, userId, lesson) {
   if (lesson.items.some((item) => item?.key === "summary")) itemButtons.push({ text: LESSON_SUMMARY_BUTTON });
   if (lesson.items.some((item) => item?.key === "exercise")) itemButtons.push({ text: LESSON_EXERCISE_BUTTON });
   if (itemButtons.length) navRows.push(itemButtons);
-  // Oral attendance (إثبات حضور, 2026-11-28): lessons with a ورقة شفوي
-  // get a "🎙 سجّل الشفوي" row under the nav — ADMIN ONLY while the user
-  // trials the feature (2026-11-28): it must not appear to any student
-  // until he opens it to them. Lessons without an oral item get no
-  // button at all (L1 intro lessons + all of L2).
-  const hasOral = lessonHasOral(lesson) && isAdmin(env, userId);
-  if (hasOral) navRows.push([{ text: ORAL_RECORD_BUTTON }]);
   // Oral quiz (اختبار الشفوي, 2026-11-29): any lesson with quiz data
   // (the bundled trial lesson, or one the admin built with /addquiz)
   // gets the button — ADMIN ONLY while the user trials the feature.
@@ -1223,11 +1216,10 @@ async function startOralQuiz(env, chatId, userId, lessonId = null) {
     resume = { wordIndex: previous.wordIndex, marks: previous.marks ?? [] };
   }
   const attempt = resume ? (previous?.attempt ?? 1) : (previous?.attempt ?? 0) + 1;
-  // Starting the quiz ends any other wait (cert/get-code/name/translate/
-  // attendance, the quiz builder, and the dictionary-word recording
+  // Starting the quiz ends any other wait (cert/get-code/name/translate,
+  // the quiz builder, and the dictionary-word recording
   // flows): the incoming voices belong to the quiz alone.
-  await saveUser(env, userId, { ...(user ?? {}), certAwaiting: undefined, getcodeStep: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralAwaiting: undefined, voiceRec: undefined, voicePick: undefined, adminFlow: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
-  patchRegisteredCache(userId, { oralAwaiting: undefined });
+  await saveUser(env, userId, { ...(user ?? {}), certAwaiting: undefined, getcodeStep: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, voiceRec: undefined, voicePick: undefined, adminFlow: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
   // Stop the previous attempt's poll so a stale open poll cannot be voted
   // on after the quiz restarted (best effort — a failed stop is harmless).
   if (previous?.pollMessageId) await telegram(env, "stopPoll", { chat_id: chatId, message_id: previous.pollMessageId }).catch(() => null);
@@ -1999,8 +1991,7 @@ import { createMenuStudio, resolveMenuLabel, buildReplyMenuKeyboard, buildRootRe
 import { getHiddenUi, setHiddenUi, toggleHiddenUi, stripHiddenCommands, stripHiddenReplyKeyboard, stripHiddenInlineKeyboard, isHiddenReplyText, isHiddenCommandText } from "./ui-visibility.js";
 import { LEARN_LEVELS } from "./learn-manifest.js";
 import { LEARN_IMPORT_KEY, LEARN_GET_CODE_TEXT, FINAL_EXAM_L1_TEXT, FINAL_EXAM_L2_TEXT, learnUploadItems, emptyImportState, normalizeImportState, importProgress, learnPendingItems, learnManifestHash, isImportStateTrusted, learnItemKey, findLearnLesson, learnLessonSendPlan, buildLearnMenus, mergeMenus, uploadLearnFile, runImportUploads, parseImportLearnArg, learnImportStartText, learnProgressText } from "./learn-import.js";
-import { ORAL_RECORD_BUTTON, lessonHasOral, findOralLesson, oralLessonTitle, validateOralVoice, getOralAttendance, markOralAttendance, listOralAttendance, oralPromptText, oralAcceptedText, oralRejectedText, ORAL_ALREADY_TEXT, ORAL_CANCEL_TEXT, ORAL_NO_LESSON_TEXT, ORAL_LESSON_HAS_NO_ORAL_TEXT, oralOwnListText, oralAdminListText } from "./oral-attendance.js";
-import { ORAL_QUIZ_BUTTON, ORAL_QUIZ_LESSON_ID, ORAL_QUIZ_POLL_OPTIONS, quizTotalMarks, quizScore, newQuizState, buildQuizPollPayload, quizPollFeedbackText, quizRecordPromptText, quizRejectedText, quizFinalText, getOralQuizResult, saveOralQuizResult, ORAL_QUIZ_CANCEL_TEXT, ORAL_QUIZ_NO_LESSON_TEXT, loadQuizLesson, loadQuizData, saveQuizData, quizDataKey, quizHasData, fetchQuizAudio, quizAudioKey, materializeQuizRecord, listQuizResults, listQuizLessons, quizLessonForSync, quizAlreadyDoneText, quizLessonCompleted, formatQuizResults, quizResumeText, getSharedQuizState, saveSharedQuizProgress, saveSharedQuizDone } from "./oral-quiz.js";
+import { findOralLesson, lessonHasOral, oralLessonTitle, validateOralVoice, ORAL_LESSON_HAS_NO_ORAL_TEXT, ORAL_QUIZ_BUTTON, ORAL_QUIZ_LESSON_ID, ORAL_QUIZ_POLL_OPTIONS, quizTotalMarks, quizScore, newQuizState, buildQuizPollPayload, quizPollFeedbackText, quizRecordPromptText, quizRejectedText, quizFinalText, getOralQuizResult, saveOralQuizResult, ORAL_QUIZ_CANCEL_TEXT, ORAL_QUIZ_NO_LESSON_TEXT, loadQuizLesson, loadQuizData, saveQuizData, quizDataKey, quizHasData, fetchQuizAudio, quizAudioKey, materializeQuizRecord, listQuizResults, listQuizLessons, quizLessonForSync, quizAlreadyDoneText, quizLessonCompleted, formatQuizResults, quizResumeText, getSharedQuizState, saveSharedQuizProgress, saveSharedQuizDone } from "./oral-quiz.js";
 import { ORAL_QUIZ_BUILD_MORE_BUTTON, ORAL_QUIZ_BUILD_DONE_BUTTON, ORAL_QUIZ_BUILD_CANCEL_TEXT, ORAL_QUIZ_BUILD_VOICE_STEPS, newBuildState, oralQuizLessonOptions, buildLessonPickerKeyboard, buildCorrectPickerKeyboard, buildMoreKeyboard, buildWordPromptText, buildVoicePromptText, buildCorrectPromptText, buildVoiceRejectedText, buildSavedText, buildDoneText, downloadTelegramVoice, saveQuizAudio, deleteQuizAudio, appendQuizWord, ORAL_QUIZ_EDIT_REPLACE_BUTTON, ORAL_QUIZ_EDIT_CHANGE_CORRECT_BUTTON, ORAL_QUIZ_EDIT_DELETE_BUTTON, ORAL_QUIZ_EDIT_DONE_BUTTON, ORAL_QUIZ_EDIT_CONFIRM_DELETE_BUTTON, ORAL_QUIZ_EDIT_KEEP_BUTTON, ORAL_QUIZ_EDIT_CANCEL_TEXT, newEditState, buildWordPickerKeyboard, buildEditActionKeyboard, editReplacePromptText, editReplacedText, editCorrectPromptText, editCorrectChangedText, editDeleteConfirmText, editDeletedText, editDoneText } from "./oral-quiz-builder.js";
 import { buildShafawyGrade, postShafawyGrade } from "./shafawy-sheet.js";
 
@@ -2055,7 +2046,7 @@ async function followMenuHit(env, chatId, userId, hit, reactMessageId = undefine
   // flow (the button's own action runs right after, so a cert/get-code
   // button re-sets its own flag itself).
   const hitUser = await getUser(env, userId);
-  if (hitUser?.certAwaiting || hitUser?.getcodeStep || hitUser?.getcodeScreenshotAwaiting || hitUser?.copticNameAwaiting || hitUser?.translateAwaiting || hitUser?.oralAwaiting || hitUser?.oralQuiz || hitUser?.oralQuizBuild || hitUser?.oralQuizEdit) await saveUser(env, userId, { ...hitUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
+  if (hitUser?.certAwaiting || hitUser?.getcodeStep || hitUser?.getcodeScreenshotAwaiting || hitUser?.copticNameAwaiting || hitUser?.translateAwaiting || hitUser?.oralQuiz || hitUser?.oralQuizBuild || hitUser?.oralQuizEdit) await saveUser(env, userId, { ...hitUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
   if (hit.kind === "admin") {
     await studio.handleCommand(env, chatId, userId);
     return true;
@@ -4969,7 +4960,7 @@ async function renderVoiceWordSuggestions(query, env) {
 }
 
 async function beginVoiceChoice(env, chatId, userId, user) {
-  await saveUser(env, userId, { ...user, voicePick: true, voiceRec: undefined, oralAwaiting: undefined });
+  await saveUser(env, userId, { ...user, voicePick: true, voiceRec: undefined });
   await telegram(env, "sendMessage", { chat_id: chatId, text: "🔎 أرسل الكلمة التي تريد تسجيلها، وسأعرض لك اقتراحات القاموس." });
 }
 
@@ -4979,18 +4970,18 @@ async function selectVoiceWord(env, chatId, userId, user, id) {
     await telegram(env, "sendMessage", { chat_id: chatId, text: "لم أجد هذه الكلمة، أعد البحث من فضلك." });
     return;
   }
-  await saveUser(env, userId, { ...user, voicePick: false, voiceRec: { id: record.id, mode: "chosen" }, oralAwaiting: undefined });
+  await saveUser(env, userId, { ...user, voicePick: false, voiceRec: { id: record.id, mode: "chosen" } });
   await telegram(env, "sendMessage", { chat_id: chatId, text: voicePrompt({ ...record, recorded: 0, total: 1 }), parse_mode: "HTML" });
 }
 
 async function nextVoicePrompt(env, chatId, userId, user) {
   const item = await storeCall(env, { op: "voiceNext" });
   if (!item) {
-    await saveUser(env, userId, { ...user, voiceRec: undefined, oralAwaiting: undefined });
+    await saveUser(env, userId, { ...user, voiceRec: undefined });
     await telegram(env, "sendMessage", { chat_id: chatId, text: voicePrompt(null), parse_mode: "HTML" });
     return;
   }
-  await saveUser(env, userId, { ...user, voicePick: false, voiceRec: { id: item.id, mode: "sequential" }, oralAwaiting: undefined });
+  await saveUser(env, userId, { ...user, voicePick: false, voiceRec: { id: item.id, mode: "sequential" } });
   await telegram(env, "sendMessage", { chat_id: chatId, text: voicePrompt(item), parse_mode: "HTML" });
 }
 
@@ -8530,35 +8521,12 @@ async function handleUpdate(update, env, ctx) {
     // cert/get-code flow, like tapping any other menu button.
     if (text === "⏮ السابق" || text === "التالي ⏭") {
       const navUser = await getUser(env, userId);
-      if (navUser?.certAwaiting || navUser?.getcodeStep || navUser?.getcodeScreenshotAwaiting || navUser?.copticNameAwaiting || navUser?.translateAwaiting || navUser?.oralAwaiting || navUser?.oralQuiz || navUser?.oralQuizBuild || navUser?.oralQuizEdit) await saveUser(env, userId, { ...navUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
+      if (navUser?.certAwaiting || navUser?.getcodeStep || navUser?.getcodeScreenshotAwaiting || navUser?.copticNameAwaiting || navUser?.translateAwaiting || navUser?.oralQuiz || navUser?.oralQuizBuild || navUser?.oralQuizEdit) await saveUser(env, userId, { ...navUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
       const level = LEARN_LEVELS.find((l) => l.lessons.some((x) => x.id === navUser?.lastLessonId));
       const idx = level ? level.lessons.findIndex((x) => x.id === navUser?.lastLessonId) : -1;
       const sibling = idx >= 0 ? level.lessons[idx + (text === "التالي ⏭" ? 1 : -1)] : null;
       if (sibling) { await sendLearnLesson(env, message.chat.id, userId, sibling.id, message.message_id); return; }
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: text === "التالي ⏭" ? "⏭ ده آخر درس في المستوى." : "⏮ ده أول درس في المستوى." });
-      return;
-    }
-    // Oral attendance (إثبات حضور): "🎙 سجّل الشفوي" under a lesson with a
-    // ورقة شفوي starts the recording wait for that lesson (lastLessonId).
-    // Like the other flows it ends any cert/get-code/name/translate wait.
-    if (text === ORAL_RECORD_BUTTON) {
-      // Admin-only trial (2026-11-28): the button is hidden from
-      // students, and a typed copy of its label from anyone else is ignored.
-      if (!isAdmin(env, userId)) return;
-      const oralUser = await getUser(env, userId);
-      const lesson = findOralLesson(oralUser?.lastLessonId);
-      if (!lesson) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: ORAL_NO_LESSON_TEXT }); return; }
-      if (!lessonHasOral(lesson)) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: ORAL_LESSON_HAS_NO_ORAL_TEXT }); return; }
-      if (oralUser?.certAwaiting || oralUser?.getcodeStep || oralUser?.getcodeScreenshotAwaiting || oralUser?.copticNameAwaiting || oralUser?.translateAwaiting) await saveUser(env, userId, { ...oralUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined });
-      const existing = await getOralAttendance((payload) => storeCall(env, payload), userId);
-      if (existing?.lessons?.[lesson.id]) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: ORAL_ALREADY_TEXT }); return; }
-      const u = await getUser(env, userId);
-      // Starting the oral wait cancels any pending dictionary-word
-      // recording (/record voiceRec/voicePick, /uploadaudio adminFlow):
-      // the two voice flows must never share one incoming voice message.
-      await saveUser(env, userId, { ...(u ?? {}), oralAwaiting: lesson.id, voiceRec: undefined, voicePick: undefined, adminFlow: undefined });
-      patchRegisteredCache(userId, { oralAwaiting: lesson.id });
-      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: oralPromptText(lesson.title) });
       return;
     }
     // Oral quiz (اختبار الشفوي): "🎙 اختبار الشفوي" under a lesson with
@@ -8737,10 +8705,8 @@ async function handleUpdate(update, env, ctx) {
     // "📝 الامتحان الإلكتروني" sends its exam link, "🖼 ملخص الدرس"
     // sends its summary photo and "📝 التدريب" sends its exercise
     // text — each with the lesson keyboard re-attached. All resolve
-    // the lesson from lastLessonId, like the record button above.
-    // Like other lesson taps they leave cert/get-code/name/translate
-    // waits — but NOT the oral wait, so the admin can view the paper
-    // while a recording wait is open. The four labels are matched by
+    // the lesson from lastLessonId. Like other lesson taps they leave
+    // cert/get-code/name/translate waits. The four labels are matched by
     // exact full string, so "📝 التدريب" never collides with
     // "📝 الامتحان الإلكتروني".
     if (text === LESSON_ORAL_BUTTON || text === LESSON_EXAM_BUTTON || text === LESSON_SUMMARY_BUTTON || text === LESSON_EXERCISE_BUTTON) {
@@ -8790,7 +8756,7 @@ async function handleUpdate(update, env, ctx) {
       const backLesson = findLearnLesson(backUser?.lastLessonId);
       const backLevel = backLesson ? LEARN_LEVELS.find((l) => l.lessons.some((x) => x.id === backLesson.id)) : null;
       if (backLesson && backLevel && (await menuNavOf(env, userId, known)) === backLevel.id) {
-        if (backUser?.certAwaiting || backUser?.getcodeStep || backUser?.getcodeScreenshotAwaiting || backUser?.copticNameAwaiting || backUser?.translateAwaiting || backUser?.oralAwaiting) await saveUser(env, userId, { ...backUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralAwaiting: undefined, lastLessonId: undefined });
+        if (backUser?.certAwaiting || backUser?.getcodeStep || backUser?.getcodeScreenshotAwaiting || backUser?.copticNameAwaiting || backUser?.translateAwaiting) await saveUser(env, userId, { ...backUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, lastLessonId: undefined });
         else await saveUser(env, userId, { ...backUser, lastLessonId: undefined });
         await openReplyMenu(env, message.chat.id, userId, backLevel.id);
         return;
@@ -9069,10 +9035,6 @@ async function handleUpdate(update, env, ctx) {
       const word = text.slice("/uploadaudio".length).trim();
       if (!word) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✏️ الاستخدام: /uploadaudio <كلمة> ثم أرسل ملف الصوت/Voice." }); return; }
       await setAdminFlow(env, userId, { kind: "uploadaudio", word });
-      // Starting an audio upload cancels a stale oral wait, so the file
-      // is not swallowed by the oral flow (and vice versa).
-      const uploadUser = await getUser(env, userId);
-      if (uploadUser?.oralAwaiting) await saveUser(env, userId, { ...uploadUser, oralAwaiting: undefined });
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: `🎙 أرسل الآن ملف الصوت (Voice أو audio) للكلمة «${escapeHtml(word.slice(0, 40))}».` });
       return;
     }
@@ -9385,11 +9347,11 @@ async function handleUpdate(update, env, ctx) {
       await studio.handleCommand(env, message.chat.id, userId);
       return;
     }
-    if (admin?.adminFlow?.kind === "uploadaudio" && !admin?.oralAwaiting && (message.voice || message.audio)) {
+    if (admin?.adminFlow?.kind === "uploadaudio" && (message.voice || message.audio)) {
       await uploadAdminAudio(env, message, userId, admin);
       return;
     }
-    if (admin?.voiceRec && !admin?.oralAwaiting && (message.voice || message.audio)) {
+    if (admin?.voiceRec && (message.voice || message.audio)) {
       await captureVoiceRecording(env, message, userId, admin, ctx);
       return;
     }
@@ -9471,15 +9433,6 @@ async function handleUpdate(update, env, ctx) {
     if (text === "/livemon") { await toggleLiveMonitor(env, message.chat.id); return; }
     if (text === "/conversations" || text === "/liveusers") { await sendConversationsReport(env, message.chat.id); return; }
     if (text === "/khmi") { await handleKhmiStatus(env, message.chat.id); return; }
-    // Oral attendance (إثبات حضور) — admin only, hidden: the full list of
-    // which student recorded which lesson. Not in /start, /help or the
-    // side menu; during the admin-only trial (2026-11-28) a student
-    // typing /attendance gets no reply at all (general section below).
-    if (text === "/attendance") {
-      const entries = await listOralAttendance((payload) => storeCall(env, payload));
-      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: oralAdminListText(entries) });
-      return;
-    }
     // /oralquiz — admin only, hidden: start the oral quiz — the last
     // opened lesson with quiz data, else the bundled trial lesson.
     // A student typing it gets no reply at all (general section below).
@@ -9495,7 +9448,7 @@ async function handleUpdate(update, env, ctx) {
     // A student typing it gets no reply at all (general section below).
     if (text === "/addquiz") {
       const buildUser = await getUser(env, userId);
-      await saveUser(env, userId, { ...(buildUser ?? {}), certAwaiting: undefined, getcodeStep: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralAwaiting: undefined, voiceRec: undefined, voicePick: undefined, adminFlow: undefined, oralQuiz: undefined, oralQuizBuild: newBuildState(), oralQuizEdit: undefined });
+      await saveUser(env, userId, { ...(buildUser ?? {}), certAwaiting: undefined, getcodeStep: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, voiceRec: undefined, voicePick: undefined, adminFlow: undefined, oralQuiz: undefined, oralQuizBuild: newBuildState(), oralQuizEdit: undefined });
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "🎙 اختار الدرس اللي عايز تضيف له اختبار شفوي:", reply_markup: buildLessonPickerKeyboard() });
       return;
     }
@@ -9509,7 +9462,7 @@ async function handleUpdate(update, env, ctx) {
       for (const option of oralQuizLessonOptions()) {
         if (await quizHasData(store, option.id)) options.push(option);
       }
-      await saveUser(env, userId, { ...(editUser ?? {}), certAwaiting: undefined, getcodeStep: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralAwaiting: undefined, voiceRec: undefined, voicePick: undefined, adminFlow: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: newEditState() });
+      await saveUser(env, userId, { ...(editUser ?? {}), certAwaiting: undefined, getcodeStep: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, voiceRec: undefined, voicePick: undefined, adminFlow: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: newEditState() });
       if (!options.length) {
         await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "لسه مفيش اختبار شفوي لأي درس — ضيف واحد بـ /addquiz." });
         return;
@@ -9630,7 +9583,7 @@ async function handleUpdate(update, env, ctx) {
       return;
     }
     const user = known ?? await getUser(env, userId);
-    if (user?.certAwaiting || user?.getcodeStep || user?.getcodeScreenshotAwaiting || user?.copticNameAwaiting || user?.translateAwaiting || user?.oralAwaiting || user?.oralQuiz || user?.oralQuizBuild || user?.oralQuizEdit) await saveUser(env, userId, { ...user, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
+    if (user?.certAwaiting || user?.getcodeStep || user?.getcodeScreenshotAwaiting || user?.copticNameAwaiting || user?.translateAwaiting || user?.oralQuiz || user?.oralQuizBuild || user?.oralQuizEdit) await saveUser(env, userId, { ...user, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
     // Referral link tracking: /start <campaign> remembers the source for new users.
     const startParam = text.startsWith("/start ") ? text.slice(7).trim() : "";
     // v2: deep link /start word_<id> opens that word directly (shared from a result).
@@ -9717,7 +9670,6 @@ async function handleUpdate(update, env, ctx) {
     if (user?.getcodeScreenshotAwaiting) { await saveUser(env, userId, { ...user, getcodeScreenshotAwaiting: undefined }); await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ تم إلغاء الحصول على الرقم الكودي." }); return; }
     if (user?.copticNameAwaiting) { await saveUser(env, userId, { ...user, copticNameAwaiting: undefined }); await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ تم إلغاء كتابة الاسم بالقبطية." }); return; }
     if (user?.translateAwaiting) { await saveUser(env, userId, { ...user, translateAwaiting: undefined }); await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ تم إلغاء الترجمة." }); return; }
-    if (user?.oralAwaiting) { await saveUser(env, userId, { ...user, oralAwaiting: undefined }); await telegram(env, "sendMessage", { chat_id: message.chat.id, text: ORAL_CANCEL_TEXT }); return; }
     if (user?.oralQuizEdit) {
       await saveUser(env, userId, { ...user, oralQuizEdit: undefined });
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: ORAL_QUIZ_EDIT_CANCEL_TEXT });
@@ -9810,12 +9762,6 @@ async function handleUpdate(update, env, ctx) {
     if (!favs.length) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "مفضلتك فارغة. ابحث عن كلمة ثم أرسل /fav لحفظها." }); return; }
     const lines = ["⭐ <b>كلماتك المفضلة</b>", "", ...favs.map((f) => `• <b>${escapeHtml(f.word)}</b> — ${escapeHtml(f.meaning ?? "")}\n  حذف: /myfav ${escapeHtml(f.word)}`)];
     await telegram(env, "sendMessage", { chat_id: message.chat.id, text: lines.join("\n").slice(0, 3800), parse_mode: "HTML" });
-    return;
-  }
-  // Oral attendance — admin-only trial (2026-11-28): a student typing
-  // /attendance gets no reply at all. (The student's own list returns
-  // when the user opens the feature to students.)
-  if (text === "/attendance") {
     return;
   }
   // Oral quiz — admin-only trial (2026-11-29): a student typing /oralquiz
@@ -9947,11 +9893,11 @@ async function handleUpdate(update, env, ctx) {
   }
   // Oral-quiz builder (/addquiz): a voice message while the admin is in
   // the voice step IS the word's single voice — validate it by metadata
-  // (same rule as attendance), download it (getFile) and store it in the
+  // (2–60 s, ≥ 1 KB), download it (getFile) and store it in the
   // UserStore DO as base64 (the Worker has no R2 write binding), then
   // ask which number is correct. The recording is never forwarded
   // anywhere. A voice in any other builder step falls through to the
-  // quiz / attendance handling below.
+  // quiz handling below.
   if (message.voice || message.audio) {
     const buildUser = await getUser(env, userId);
     const build = buildUser?.oralQuizBuild;
@@ -9979,8 +9925,8 @@ async function handleUpdate(update, env, ctx) {
   }
   // Oral quiz — admin-only trial (2026-11-29): a voice message while the
   // user is waiting to record the current word IS the student's
-  // pronunciation of that word — validate it by metadata (same rule as
-  // attendance) and advance to the next word, or to the final score. The
+  // pronunciation of that word — validate it by metadata (2–60 s,
+  // ≥ 1 KB) and advance to the next word, or to the final score. The
   // recording is never kept or forwarded anywhere. A voice sent before the
   // poll is answered gets a hint instead of being consumed (the poll must
   // be answered first); a stale quiz wait from a non-admin is dropped and
@@ -10035,43 +9981,6 @@ async function handleUpdate(update, env, ctx) {
       // would have carried — idempotent by upsert.
       await queueQuizShafawyPost(env, ctx, quizUser, message, lesson, runningScore, total, userId);
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: quizFinalText(runningScore, total, marks, words, lesson.lessonTitle) });
-      return;
-    }
-  }
-  // Oral attendance: a voice message while the user is waiting to record
-  // the شفوي IS the attendance recording — validate it by metadata and
-  // mark the lesson, instead of forwarding it to the archive group (the
-  // recording is never kept or forwarded anywhere).
-  if (message.voice || message.audio) {
-    const oralUser = await getUser(env, userId);
-    // Admin-only trial (2026-11-28): a stale oral wait left from before
-    // the gating must not mark attendance for a student — drop it and
-    // fall through to the normal voice handling below.
-    if (oralUser?.oralAwaiting && !isAdmin(env, userId)) {
-      await saveUser(env, userId, { ...oralUser, oralAwaiting: undefined });
-    }
-    if (oralUser?.oralAwaiting && isAdmin(env, userId)) {
-      const lesson = findOralLesson(oralUser.oralAwaiting);
-      if (!lesson || !lessonHasOral(lesson)) {
-        await saveUser(env, userId, { ...oralUser, oralAwaiting: undefined });
-        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: ORAL_LESSON_HAS_NO_ORAL_TEXT });
-        return;
-      }
-      const existing = await getOralAttendance((payload) => storeCall(env, payload), userId);
-      if (existing?.lessons?.[lesson.id]) {
-        await saveUser(env, userId, { ...oralUser, oralAwaiting: undefined });
-        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: ORAL_ALREADY_TEXT });
-        return;
-      }
-      const check = validateOralVoice(message.voice ?? message.audio);
-      if (!check.ok) {
-        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: oralRejectedText(check.reason) });
-        return;
-      }
-      const marked = await markOralAttendance((payload) => storeCall(env, payload), userId, lesson.id, oralUser.name ?? message.from?.first_name ?? "");
-      await saveUser(env, userId, { ...oralUser, oralAwaiting: undefined });
-      patchRegisteredCache(userId, { oralAwaiting: undefined });
-      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: marked.already ? ORAL_ALREADY_TEXT : oralAcceptedText(lesson.title) });
       return;
     }
   }

@@ -1,3 +1,5 @@
+import { LEARN_LEVELS } from "./learn-manifest.js";
+
 // Oral quiz (اختبار الشفوي) — admin-only trial, Telegram only (2026-11-29).
 //
 // SINGLE-VOICE design (user order 2026-11-29, replaces the 3-separate-
@@ -8,7 +10,7 @@
 // التالتة, correct = correctSlot, NO shuffling — the recording fixes the
 // order), then records the word themselves. Each word is worth 2 marks:
 // 1 for the poll + 1 for the recording (validated by metadata only,
-// 2–60 s, ≥ 1 KB, never kept — same rule as oral attendance).
+// 2–60 s, ≥ 1 KB, never kept).
 //
 // Data model (DO record oral:quizdata:<lessonId>):
 //   { lessonId, lessonTitle, words: [{ word, wordId, audio, correctSlot }] }
@@ -38,6 +40,57 @@ export const ORAL_QUIZ_POLL_OPTIONS = ["الأولى", "التانية", "الت
 export const ORAL_QUIZ_RESULT_PREFIX = "oral:quiz:";
 export const ORAL_QUIZ_CANCEL_TEXT = "✅ تم إلغاء اختبار الشفوي.";
 export const ORAL_QUIZ_NO_LESSON_TEXT = "افتح درس فيه اختبار شفوي الأول، وبعدين اضغط «🎙 اختبار الشفوي» — أو ضيف اختبار للدرس بـ /addquiz.";
+// Oral-lesson helpers — moved here from the deleted src/oral-attendance.js
+// (2026-11-29: oral attendance removed, oral quiz kept). They resolve a
+// lesson by id, test whether it has a ورقة شفوي ("oral" photo item) and
+// give its display title. Used by the quiz button/builder/results and by
+// the "🗣 الشفوي" photo item in src/index.js.
+export const ORAL_LESSON_HAS_NO_ORAL_TEXT = "الدرس ده مفيهوش ورقة شفوي.";
+
+export function findOralLesson(lessonId, levels = LEARN_LEVELS) {
+  const id = String(lessonId ?? "").trim();
+  if (!id) return null;
+  for (const level of levels ?? []) {
+    const lesson = (level?.lessons ?? []).find((l) => l?.id === id);
+    if (lesson) return lesson;
+  }
+  return null;
+}
+
+// A lesson has a ورقة شفوي when its manifest items include the "oral" photo.
+export function lessonHasOral(lesson) {
+  return Array.isArray(lesson?.items) && lesson.items.some((item) => item?.key === "oral");
+}
+
+export function oralLessonTitle(lessonId, levels = LEARN_LEVELS) {
+  const id = String(lessonId ?? "").trim();
+  for (const level of levels ?? []) {
+    const lesson = (level?.lessons ?? []).find((l) => l?.id === id);
+    if (lesson) return `${level?.title ?? ""} — ${lesson.title}`.replace(/^ — /u, "");
+  }
+  return id;
+}
+
+// Validate a Telegram voice/audio object by metadata only.
+// Returns { ok: true } or { ok: false, reason } where reason is one of:
+// "missing" (no duration at all), "short" (< 2s), "long" (> 60s),
+// "tiny" (file_size present but under 1KB — an empty/broken upload).
+export const ORAL_MIN_SECONDS = 2;
+export const ORAL_MAX_SECONDS = 60;
+// Bytes: a real 2s Opus voice message is several KB; under 1KB is an
+// empty/broken upload, not a recording.
+export const ORAL_MIN_FILE_SIZE = 1000;
+
+export function validateOralVoice(source) {
+  const duration = Number(source?.duration);
+  if (!source || !Number.isFinite(duration) || duration <= 0) return { ok: false, reason: "missing" };
+  if (duration < ORAL_MIN_SECONDS) return { ok: false, reason: "short" };
+  if (duration > ORAL_MAX_SECONDS) return { ok: false, reason: "long" };
+  const size = Number(source?.file_size);
+  if (Number.isFinite(size) && size < ORAL_MIN_FILE_SIZE) return { ok: false, reason: "tiny" };
+  return { ok: true };
+}
+
 
 // DO keys. The lesson record is text-only (word list); each word's single
 // voice is its own key so no value approaches the 128 KB per-value limit.
