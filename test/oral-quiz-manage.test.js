@@ -8,12 +8,12 @@ import worker, { UserStore } from "../src/index.js";
 import { bytesToBase64, base64ToBytes, loadQuizLesson, quizDataKey, quizAudioKey, quizLessonCompleted, quizAlreadyDoneText, formatQuizResults } from "../src/oral-quiz.js";
 import {
   ORAL_QUIZ_EDIT_REPLACE_BUTTON,
+  ORAL_QUIZ_EDIT_CHANGE_CORRECT_BUTTON,
   ORAL_QUIZ_EDIT_DELETE_BUTTON,
   ORAL_QUIZ_EDIT_DONE_BUTTON,
   ORAL_QUIZ_EDIT_CONFIRM_DELETE_BUTTON,
   ORAL_QUIZ_EDIT_KEEP_BUTTON,
   oralQuizLessonOptions,
-  slotFromLabel,
   buildWordPickerKeyboard,
 } from "../src/oral-quiz-builder.js";
 
@@ -38,6 +38,7 @@ function makeOpusFixture(seconds = 1.2, freq = 440) {
 
 function fakeKv() {
   const store = new Map();
+  store.set("pro:weekly:last", Date.now()); // suppress the weekly-summary tick in quiz tests
   const storage = {
     get: async (key) => store.get(key),
     put: async (key, value) => { store.set(key, value); },
@@ -61,7 +62,7 @@ function fakeKv() {
 }
 
 let pollSeq = 0;
-function fakeTelegramApi(calls, downloads, r2Fixture) {
+function fakeTelegramApi(calls, downloads) {
   globalThis.fetch = async (url, options = {}) => {
     const urlStr = String(url);
     if (urlStr.includes("/file/bot")) {
@@ -69,10 +70,6 @@ function fakeTelegramApi(calls, downloads, r2Fixture) {
       const buf = downloads[fileId];
       if (!buf) return new Response("Not found", { status: 404 });
       return new Response(buf, { headers: { "content-type": "audio/ogg" } });
-    }
-    if (urlStr.startsWith("https://pub-e39b5be260724e0ea1bbf6a7db089987.r2.dev/")) {
-      if (!r2Fixture) return new Response("Not found", { status: 404 });
-      return new Response(r2Fixture, { headers: { "content-type": "audio/ogg" } });
     }
     const body = options.body;
     const payload = !body ? null : typeof body === "string" ? JSON.parse(body) : Object.fromEntries(body.entries());
@@ -99,19 +96,19 @@ function updateRequest(update, headers = {}) {
   });
 }
 
-async function drive(envWithKv, update, downloads = {}, r2Fixture = null) {
+async function drive(envWithKv, update, downloads = {}) {
   const calls = [];
-  fakeTelegramApi(calls, downloads, r2Fixture);
+  fakeTelegramApi(calls, downloads);
   await worker.fetch(updateRequest(update), envWithKv);
   return calls;
 }
 
-async function say(envWithKv, userId, text, downloads = {}, r2Fixture = null) {
-  return drive(envWithKv, { message: { text, chat: { id: userId, type: "private" }, from: { id: userId, first_name: "Test" } } }, downloads, r2Fixture);
+async function say(envWithKv, userId, text, downloads = {}) {
+  return drive(envWithKv, { message: { text, chat: { id: userId, type: "private" }, from: { id: userId, first_name: "Test" } } }, downloads);
 }
 
-async function sendVoice(envWithKv, userId, voice, downloads = {}, r2Fixture = null) {
-  return drive(envWithKv, { message: { voice, chat: { id: userId, type: "private" }, from: { id: userId, first_name: "Test" } } }, downloads, r2Fixture);
+async function sendVoice(envWithKv, userId, voice, downloads = {}) {
+  return drive(envWithKv, { message: { voice, chat: { id: userId, type: "private" }, from: { id: userId, first_name: "Test" } } }, downloads);
 }
 
 const sent = (calls) => calls.filter((c) => c.url.endsWith("/sendMessage")).map((c) => c.payload);
@@ -132,11 +129,12 @@ function seedQuizRecord(kv, lessonId, words) {
   kv.store.set(quizDataKey(lessonId), { lessonId, lessonTitle: "test", words });
 }
 
+// One single voice per word, stored in the DO as base64 under its key.
 function seedDoWord(kv, lessonId, wordId, fixture) {
   const b64 = bytesToBase64(new Uint8Array(fixture));
-  const keys = [0, 1, 2].map((slot) => quizAudioKey(lessonId, wordId, slot));
-  for (const key of keys) kv.store.set(key, b64);
-  return keys;
+  const key = quizAudioKey(lessonId, wordId);
+  kv.store.set(key, b64);
+  return key;
 }
 
 function seedResult(kv, userId, name, lessonId, score, total) {
@@ -170,11 +168,11 @@ test("one attempt: the admin retakes freely (exempt), the student still hears no
   seedUser(kv, STUDENT);
   seedResult(kv, ADMIN, "Admin Test", L104, 6, 8);
   seedQuizRecord(kv, L104, [
-    { word: "Ⲁⲃⲁ", wordId: "w1", files: seedDoWord(kv, L104, "w1", fixture), source: "do" },
+    { word: "Ⲁⲃⲁ", wordId: "w1", audio: seedDoWord(kv, L104, "w1", fixture), correctSlot: 0 },
   ]);
   const adminCalls = await say(kvEnv(kv), ADMIN, "/oralquiz");
   assert.equal(polls(adminCalls).length, 1);
-  assert.equal(voices(adminCalls).length, 3);
+  assert.equal(voices(adminCalls).length, 1);
   const studentCalls = await say(kvEnv(kv), STUDENT, "/oralquiz");
   assert.equal(studentCalls.length, 0);
 });
@@ -225,15 +223,15 @@ test("edit: /editquiz is silent for a student", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("edit: replace keeps the slot's role — a new wrong voice stays wrong, the correct voice is untouched", async () => {
+test("edit: replace swaps the word's single voice and keeps its correct number", async () => {
   if (!hasFfmpeg) { console.log("skip: ffmpeg missing"); return; }
   const oldFixture = makeOpusFixture(1.2, 440);
   const newFixture = makeOpusFixture(1.2, 880);
   const kv = fakeKv();
   seedUser(kv, ADMIN);
   seedQuizRecord(kv, L104, [
-    { word: "Ⲁⲃⲁ", wordId: "w1", files: seedDoWord(kv, L104, "w1", oldFixture), source: "do" },
-    { word: "Ⲥⲁⲛ", wordId: "w2", files: seedDoWord(kv, L104, "w2", oldFixture), source: "do" },
+    { word: "Ⲁⲃⲁ", wordId: "w1", audio: seedDoWord(kv, L104, "w1", oldFixture), correctSlot: 2 },
+    { word: "Ⲥⲁⲛ", wordId: "w2", audio: seedDoWord(kv, L104, "w2", oldFixture), correctSlot: 0 },
   ]);
   await say(kvEnv(kv), ADMIN, "/editquiz");
   await say(kvEnv(kv), ADMIN, lessonLabel(L104));
@@ -241,31 +239,52 @@ test("edit: replace keeps the slot's role — a new wrong voice stays wrong, the
   await say(kvEnv(kv), ADMIN, "Ⲁⲃⲁ");
   assert.equal(editState(kv).step, "action");
   await say(kvEnv(kv), ADMIN, ORAL_QUIZ_EDIT_REPLACE_BUTTON);
-  assert.equal(editState(kv).step, "slot");
-  const slotCalls = await say(kvEnv(kv), ADMIN, "التانية");
-  assert.match(sentTexts(slotCalls), /ابعت النطق الجديد \(التانية\)/);
   assert.equal(editState(kv).step, "voice");
-  assert.equal(editState(kv).slot, 1);
   const replaceCalls = await sendVoice(kvEnv(kv), ADMIN, { file_id: "new-voice", duration: 3.0, file_size: 5000 }, { "new-voice": newFixture });
-  assert.match(sentTexts(replaceCalls), /اتبدّل النطق التانية لكلمة Ⲁⲃⲁ/);
+  assert.match(sentTexts(replaceCalls), /اتبدّل فويس كلمة Ⲁⲃⲁ/);
   assert.equal(editState(kv).step, "word");
   const oldB64 = bytesToBase64(new Uint8Array(oldFixture));
   const newB64 = bytesToBase64(new Uint8Array(newFixture));
-  assert.equal(kv.store.get(quizAudioKey(L104, "w1", 1)), newB64);
-  assert.equal(kv.store.get(quizAudioKey(L104, "w1", 0)), oldB64);
+  assert.equal(kv.store.get(quizAudioKey(L104, "w1")), newB64);
+  assert.equal(kv.store.get(quizAudioKey(L104, "w2")), oldB64, "the other word is untouched");
   const record = kv.store.get(quizDataKey(L104));
-  assert.equal(record.words[0].source, "do");
+  assert.equal(record.words[0].correctSlot, 2, "the correct number is untouched by a voice replace");
   assert.equal(record.words.length, 2);
 });
 
-test("edit: delete removes the whole word and its 3 audio keys", async () => {
+test("edit: change-correct updates the number without touching the voice", async () => {
   if (!hasFfmpeg) { console.log("skip: ffmpeg missing"); return; }
   const fixture = makeOpusFixture(1.2, 440);
   const kv = fakeKv();
   seedUser(kv, ADMIN);
   seedQuizRecord(kv, L104, [
-    { word: "Ⲁⲃⲁ", wordId: "w1", files: seedDoWord(kv, L104, "w1", fixture), source: "do" },
-    { word: "Ⲥⲁⲛ", wordId: "w2", files: seedDoWord(kv, L104, "w2", fixture), source: "do" },
+    { word: "Ⲁⲃⲁ", wordId: "w1", audio: seedDoWord(kv, L104, "w1", fixture), correctSlot: 0 },
+  ]);
+  await say(kvEnv(kv), ADMIN, "/editquiz");
+  await say(kvEnv(kv), ADMIN, lessonLabel(L104));
+  await say(kvEnv(kv), ADMIN, "Ⲁⲃⲁ");
+  await say(kvEnv(kv), ADMIN, ORAL_QUIZ_EDIT_CHANGE_CORRECT_BUTTON);
+  assert.equal(editState(kv).step, "correct");
+  const changeCalls = await say(kvEnv(kv), ADMIN, "التالتة");
+  assert.match(sentTexts(changeCalls), /النطق الصح لكلمة Ⲁⲃⲁ هو رقم 3/);
+  assert.equal(editState(kv).step, "word");
+  const record = kv.store.get(quizDataKey(L104));
+  assert.equal(record.words[0].correctSlot, 2);
+  assert.equal(kv.store.get(quizAudioKey(L104, "w1")), bytesToBase64(new Uint8Array(fixture)), "the voice is untouched");
+  // The quiz now uses the new correct slot.
+  const store = (payload) => kv.object.fetch(new Request("https://store.test/", { method: "POST", body: JSON.stringify(payload) })).then((r) => r.json());
+  const lesson = await loadQuizLesson(store, L104);
+  assert.equal(lesson.words[0].correctSlot, 2);
+});
+
+test("edit: delete removes the whole word and its single audio key", async () => {
+  if (!hasFfmpeg) { console.log("skip: ffmpeg missing"); return; }
+  const fixture = makeOpusFixture(1.2, 440);
+  const kv = fakeKv();
+  seedUser(kv, ADMIN);
+  seedQuizRecord(kv, L104, [
+    { word: "Ⲁⲃⲁ", wordId: "w1", audio: seedDoWord(kv, L104, "w1", fixture), correctSlot: 0 },
+    { word: "Ⲥⲁⲛ", wordId: "w2", audio: seedDoWord(kv, L104, "w2", fixture), correctSlot: 1 },
   ]);
   await say(kvEnv(kv), ADMIN, "/editquiz");
   await say(kvEnv(kv), ADMIN, lessonLabel(L104));
@@ -282,44 +301,14 @@ test("edit: delete removes the whole word and its 3 audio keys", async () => {
   const record = kv.store.get(quizDataKey(L104));
   assert.equal(record.words.length, 1);
   assert.equal(record.words[0].word, "Ⲁⲃⲁ");
-  for (let slot = 0; slot < 3; slot += 1) assert.equal(kv.store.get(quizAudioKey(L104, "w2", slot)), undefined);
-  for (let slot = 0; slot < 3; slot += 1) assert.ok(kv.store.get(quizAudioKey(L104, "w1", slot)));
-});
-
-test("edit: replacing a bundled (R2) word materializes it to the DO and keeps the other words on R2", async () => {
-  if (!hasFfmpeg) { console.log("skip: ffmpeg missing"); return; }
-  const r2Fixture = makeOpusFixture(1.2, 440);
-  const newFixture = makeOpusFixture(1.2, 880);
-  const kv = fakeKv();
-  seedUser(kv, ADMIN);
-  await say(kvEnv(kv), ADMIN, "/editquiz", {}, r2Fixture);
-  await say(kvEnv(kv), ADMIN, lessonLabel(L103), {}, r2Fixture);
-  await say(kvEnv(kv), ADMIN, "Ⲁⲧ", {}, r2Fixture);
-  await say(kvEnv(kv), ADMIN, ORAL_QUIZ_EDIT_REPLACE_BUTTON, {}, r2Fixture);
-  const slotCalls = await say(kvEnv(kv), ADMIN, "الأولى ✅ الصح", {}, r2Fixture);
-  assert.match(sentTexts(slotCalls), /هو الصح/);
-  const replaceCalls = await sendVoice(kvEnv(kv), ADMIN, { file_id: "new-voice", duration: 3.0, file_size: 5000 }, { "new-voice": newFixture }, r2Fixture);
-  assert.match(sentTexts(replaceCalls), /اتبدّل النطق الأولى لكلمة Ⲁⲧ/);
-  const record = kv.store.get(quizDataKey(L103));
-  assert.equal(record.words.length, 4);
-  const edited = record.words.find((w) => w.word === "Ⲁⲧ");
-  assert.equal(edited.source, "do");
-  assert.equal(kv.store.get(quizAudioKey(L103, edited.wordId, 0)), bytesToBase64(new Uint8Array(newFixture)));
-  const others = record.words.filter((w) => w.word !== "Ⲁⲧ");
-  assert.ok(others.every((w) => w.source === "r2"));
-  assert.ok(others.every((w) => w.files.every((f) => f.endsWith(".ogg"))));
-  // The mixed record still loads: the edited word from the DO, the rest from R2.
-  const store = (payload) => kv.object.fetch(new Request("https://store.test/", { method: "POST", body: JSON.stringify(payload) })).then((r) => r.json());
-  const lesson = await loadQuizLesson(store, L103);
-  assert.equal(lesson.words.length, 4);
-  assert.equal(lesson.words.find((w) => w.word === "Ⲁⲧ").source, "do");
-  assert.equal(lesson.words.find((w) => w.word === "Ⲧⲁ").source, "r2");
+  assert.equal(kv.store.get(quizAudioKey(L104, "w2")), undefined);
+  assert.ok(kv.store.get(quizAudioKey(L104, "w1")));
 });
 
 test("edit: /cancel clears the edit state", async () => {
   const kv = fakeKv();
   seedUser(kv, ADMIN);
-  seedQuizRecord(kv, L104, [{ word: "Ⲁⲃⲁ", wordId: "w1", files: ["k0", "k1", "k2"], source: "do" }]);
+  seedQuizRecord(kv, L104, [{ word: "Ⲁⲃⲁ", wordId: "w1", audio: "oral:quiz-audio:m_learn_l1_04:w1", correctSlot: 0 }]);
   await say(kvEnv(kv), ADMIN, "/editquiz");
   await say(kvEnv(kv), ADMIN, lessonLabel(L104));
   assert.equal(editState(kv).step, "word");
@@ -328,10 +317,7 @@ test("edit: /cancel clears the edit state", async () => {
   assert.equal(editState(kv), undefined);
 });
 
-test("edit: slot labels map to the right slot, correct first", () => {
-  assert.equal(slotFromLabel("الأولى ✅ الصح"), 0);
-  assert.equal(slotFromLabel("التانية"), 1);
-  assert.equal(slotFromLabel("التالتة"), 2);
+test("edit: word picker lists the words plus done", () => {
   const kb = buildWordPickerKeyboard([{ word: "Ⲁⲃⲁ" }, { word: "Ⲥⲁⲛ" }]);
   assert.deepEqual(kb.keyboard[0].map((b) => b.text), ["Ⲁⲃⲁ", "Ⲥⲁⲛ"]);
   assert.deepEqual(kb.keyboard[1].map((b) => b.text), [ORAL_QUIZ_EDIT_DONE_BUTTON]);

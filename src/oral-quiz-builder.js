@@ -1,41 +1,41 @@
-// Oral-quiz builder (/addquiz) — admin-only, Telegram only (2026-11-29).
+// Oral-quiz builder (/addquiz) + editor (/editquiz) — admin-only, Telegram only (2026-11-29).
 //
-// The admin builds an oral quiz himself, from the bot, for any lesson with
-// a ورقة شفوي — no more sending voices to the assistant per lesson:
-//   /addquiz → pick a lesson → send the Coptic word → send its 3
-//   pronunciations (1 correct + 2 wrong, his own voice) → tap which one
-//   is correct → "➕ كلمة تانية" or "✅ خلصت".
+// SINGLE-VOICE design (user order 2026-11-29): the admin builds an oral
+// quiz himself, from the bot, for any lesson with a ورقة شفوي — no more
+// sending voices to the assistant per lesson:
+//   /addquiz → pick a lesson → send the Coptic word → send ONE voice
+//   ("واحد [النطق الأول]، اتنين [النطق التاني]، تلاتة [النطق التالت]" in
+//   a single file) → tap which number is correct → "➕ كلمة تانية" or
+//   "✅ خلصت".
 //
 // Storage: the Worker has NO R2 write binding (lesson media is uploaded
 // to R2 from the VM, never from the Worker), so builder audio lives in
-// the UserStore DO as base64 — one key per variant (see quizAudioKey in
-// src/oral-quiz.js), ~11 KB each, far under the 128 KB per-value limit.
+// the UserStore DO as base64 — one key per word (see quizAudioKey in
+// src/oral-quiz.js), ~11 KB, far under the 128 KB per-value limit.
 // The lesson record (word list, text only) is the DO key from
-// quizDataKey(); files[0] is always the correct pronunciation. The quiz
-// engine (src/oral-quiz.js loadQuizLesson) reads the DO record first and
-// falls back to the bundled L1_03 JSON when a lesson has none — so the
-// builder costs 0 Worker requests, same as the quiz itself: everything
-// runs through the poller inside the DO, and builder words add no R2
-// reads at all.
+// quizDataKey(); each word is { word, wordId, audio, correctSlot }.
+// The quiz engine (src/oral-quiz.js loadQuizLesson) reads the DO record;
+// there is no bundled fallback — the old 3-file shape is obsolete and
+// the loader drops old-shape words.
 //
 // Builder state lives on the user record as `oralQuizBuild`:
-//   { step, lessonId, word, wordId, audioKeys }
-// Steps: "lesson" → "word" → "voice1" → "voice2" → "voice3" → "correct"
-// → "more" (loop back to "word", or finish). /cancel clears it and
-// deletes any audio keys saved so far for the unfinished word.
+//   { step, lessonId, word, wordId, audioKey }
+// Steps: "lesson" → "word" → "voice" → "correct" → "more" (loop back to
+// "word", or finish). /cancel clears it and deletes the audio key saved
+// so far for the unfinished word.
 
 import { LEARN_LEVELS } from "./learn-manifest.js";
 import { lessonHasOral, oralLessonTitle } from "./oral-attendance.js";
-import { ORAL_QUIZ_POLL_OPTIONS, quizAudioKey, quizDataKey, bytesToBase64, base64ToBytes, loadQuizData, saveQuizData, fetchVariantAudio, quizWordUrl } from "./oral-quiz.js";
+import { ORAL_QUIZ_POLL_OPTIONS, quizAudioKey, quizDataKey, bytesToBase64, base64ToBytes, loadQuizData, saveQuizData } from "./oral-quiz.js";
 
 export const ORAL_QUIZ_BUILD_MORE_BUTTON = "➕ كلمة تانية";
 export const ORAL_QUIZ_BUILD_DONE_BUTTON = "✅ خلصت";
 export const ORAL_QUIZ_BUILD_CANCEL_TEXT = "✅ تم إلغاء إضافة اختبار الشفوي.";
-export const ORAL_QUIZ_BUILD_STEPS = ["lesson", "word", "voice1", "voice2", "voice3", "correct", "more"];
-export const ORAL_QUIZ_BUILD_VOICE_STEPS = ["voice1", "voice2", "voice3"];
+export const ORAL_QUIZ_BUILD_STEPS = ["lesson", "word", "voice", "correct", "more"];
+export const ORAL_QUIZ_BUILD_VOICE_STEPS = ["voice"];
 
 export function newBuildState() {
-  return { step: "lesson", lessonId: null, word: null, wordId: null, audioKeys: [] };
+  return { step: "lesson", lessonId: null, word: null, wordId: null, audioKey: null };
 }
 
 // Lessons the admin can add a quiz to: every lesson with a ورقة شفوي
@@ -74,19 +74,18 @@ export function buildWordPromptText(lessonLabel, existingCount = 0) {
   return `📖 ${have}\n\nابعت الكلمة بالقبطي:`;
 }
 
-export function buildVoicePromptText(word, n) {
-  const ordinal = n === 1 ? "الأول" : n === 2 ? "التاني" : "التالت";
-  return `🎙 ابعت النطق ${ordinal} لكلمة ${word}:`;
+export function buildVoicePromptText(word) {
+  return `🎙 ابعت فويس واحد لكلمة ${word} — قول فيه «واحد [النطق الأول]، اتنين [النطق التاني]، تلاتة [النطق التالت]» ورا بعض في نفس الفويس.`;
 }
 
 export function buildCorrectPromptText(word) {
-  return `أنهي واحد في التلاتة هو النطق الصح لكلمة ${word}؟`;
+  return `أنهي رقم هو النطق الصح لكلمة ${word}؟`;
 }
 
-export function buildVoiceRejectedText(word, n, reason) {
-  if (reason === "short") return `⚠️ التسجيل قصير جدًا — ابعت النطق تاني لكلمة ${word}.`;
-  if (reason === "long") return `⚠️ التسجيل طويل جدًا — ابعت النطق مرة واحدة بس لكلمة ${word}.`;
-  return `⚠️ التسجيل مش واضح — ابعت النطق تاني لكلمة ${word}.`;
+export function buildVoiceRejectedText(word, reason) {
+  if (reason === "short") return `⚠️ التسجيل قصير جدًا — ابعت الفويس تاني لكلمة ${word}.`;
+  if (reason === "long") return `⚠️ التسجيل طويل جدًا — ابعت الفويس مرة واحدة بس لكلمة ${word}.`;
+  return `⚠️ التسجيل مش واضح — ابعت الفويس تاني لكلمة ${word}.`;
 }
 
 export function buildSavedText(word, lessonLabel, totalWords) {
@@ -98,17 +97,12 @@ export function buildDoneText(lessonLabel, totalWords) {
 }
 
 // ---- Quiz editor (/editquiz) ---------------------------------------------
-// The admin replaces one of a word's 3 pronunciations or deletes the
-// whole word. Replacing keeps the slot's role: slot 0 (files[0]) is
-// always the correct one, slots 1–2 are the wrong ones — a new voice in
-// a slot takes that slot's role, so the admin never re-picks correct.
-// A bundled (R2) word is materialized to the DO first: its 3 variants
-// are downloaded into DO keys and the word becomes source "do"; deleting
-// a bundled word just drops it from the record (its R2 files stay in
-// the bucket, unreferenced). A word with fewer than 3 voices cannot be
-// quizzed, so there is no delete-one-voice — only delete-the-word.
+// The admin replaces a word's single voice, changes which number is
+// correct, or deletes the whole word (word + its DO audio key). There
+// are no slots anymore: one voice per word, one correct number.
 
-export const ORAL_QUIZ_EDIT_REPLACE_BUTTON = "🔁 بدّل نطق";
+export const ORAL_QUIZ_EDIT_REPLACE_BUTTON = "🔁 بدّل الفويس";
+export const ORAL_QUIZ_EDIT_CHANGE_CORRECT_BUTTON = "🔢 غيّر رقم الصح";
 export const ORAL_QUIZ_EDIT_DELETE_BUTTON = "🗑 احذف الكلمة";
 export const ORAL_QUIZ_EDIT_DONE_BUTTON = "✅ خلصت";
 export const ORAL_QUIZ_EDIT_CONFIRM_DELETE_BUTTON = "✅ احذفها";
@@ -116,11 +110,7 @@ export const ORAL_QUIZ_EDIT_KEEP_BUTTON = "❌ إلغاء";
 export const ORAL_QUIZ_EDIT_CANCEL_TEXT = "✅ تم إلغاء تعديل اختبار الشفوي.";
 
 export function newEditState() {
-  return { step: "lesson", lessonId: null, lessonTitle: null, wordId: null, word: null, slot: null };
-}
-
-export function slotLabel(slot) {
-  return ORAL_QUIZ_POLL_OPTIONS[slot] ?? "";
+  return { step: "lesson", lessonId: null, lessonTitle: null, wordId: null, word: null, correctSlot: null };
 }
 
 export function buildWordPickerKeyboard(words) {
@@ -134,29 +124,27 @@ export function buildWordPickerKeyboard(words) {
 }
 
 export function buildEditActionKeyboard() {
-  return { keyboard: [[{ text: ORAL_QUIZ_EDIT_REPLACE_BUTTON }], [{ text: ORAL_QUIZ_EDIT_DELETE_BUTTON }]], resize_keyboard: true };
+  return { keyboard: [[{ text: ORAL_QUIZ_EDIT_REPLACE_BUTTON }], [{ text: ORAL_QUIZ_EDIT_CHANGE_CORRECT_BUTTON }], [{ text: ORAL_QUIZ_EDIT_DELETE_BUTTON }]], resize_keyboard: true };
 }
 
-export function buildSlotPickerKeyboard() {
-  // Stored order: slot 0 is always the correct pronunciation.
-  return { keyboard: [[{ text: "الأولى ✅ الصح" }, { text: "التانية" }, { text: "التالتة" }]], resize_keyboard: true };
+export function editReplacePromptText(word) {
+  return `🎙 ابعت الفويس الجديد لكلمة ${word} — فويس واحد فيه التلات نطقات: «واحد …، اتنين …، تلاتة …».`;
 }
 
-export function slotFromLabel(text) {
-  if (text === "الأولى ✅ الصح") return 0;
-  return ORAL_QUIZ_POLL_OPTIONS.indexOf(text);
+export function editReplacedText(word, lessonLabel) {
+  return `✅ اتبدّل فويس كلمة ${word} في درس «${lessonLabel}».`;
 }
 
-export function editReplacePromptText(word, slot) {
-  return `🎙 ابعت النطق الجديد (${slotLabel(slot)}) لكلمة ${word} — هياخد مكان النطق القديم، ويفضل ${slot === 0 ? "هو الصح" : "غلط"} زي ما كان.`;
+export function editCorrectPromptText(word) {
+  return `أنهي رقم هو النطق الصح لكلمة ${word}؟`;
 }
 
-export function editReplacedText(word, slot, lessonLabel) {
-  return `✅ اتبدّل النطق ${slotLabel(slot)} لكلمة ${word} في درس «${lessonLabel}».`;
+export function editCorrectChangedText(word, correctSlot, lessonLabel) {
+  return `✅ بقى النطق الصح لكلمة ${word} هو رقم ${correctSlot + 1} في درس «${lessonLabel}».`;
 }
 
 export function editDeleteConfirmText(word, lessonLabel) {
-  return `🗑 هتحذف كلمة ${word} من اختبار درس «${lessonLabel}»؟ (هيتمسح التلات فويسات بتوعها.)`;
+  return `🗑 هتحذف كلمة ${word} من اختبار درس «${lessonLabel}»؟ (هيتمسح الفويس بتاعها.)`;
 }
 
 export function editDeletedText(word, lessonLabel, remaining) {
@@ -171,34 +159,7 @@ export function editDoneText(lessonLabel, totalWords) {
     : `🏁 خلصت! درس «${lessonLabel}» مبقاش فيه اختبار شفوي.`;
 }
 
-// Move one R2 word's 3 variants into the DO (base64 under its audio
-// keys) and return the word as source "do". A DO word is returned
-// unchanged. Null when any variant cannot be downloaded — the caller
-// must not save a half-materialized word.
-export async function materializeWordToDo(fetchImpl, storeCall, lessonId, word) {
-  if (!word || word.source !== "r2") return word ?? null;
-  const id = String(word.wordId || "");
-  if (!id) return null;
-  const audios = await Promise.all((word.files ?? []).map((file) => fetchVariantAudio(fetchImpl, quizWordUrl(file))));
-  if (audios.some((audio) => !audio)) return null;
-  const keys = [];
-  for (let slot = 0; slot < audios.length; slot += 1) {
-    const key = quizAudioKey(lessonId, id, slot);
-    await saveQuizAudio(storeCall, key, new Uint8Array(audios[slot]));
-    keys.push(key);
-  }
-  return { word: word.word, wordId: id, files: keys, source: "do" };
-}
-
 export { quizAudioKey, quizDataKey };
-
-// Reorder the 3 collected audio keys so the picked correct one is first
-// (the quiz engine always treats files[0] as correct).
-export function orderAudioKeys(audioKeys, correctPos) {
-  const keys = Array.isArray(audioKeys) ? audioKeys.slice(0, 3) : [];
-  if (correctPos < 0 || correctPos > 2 || keys.length !== 3) return keys;
-  return [keys[correctPos], ...keys.filter((_, i) => i !== correctPos)];
-}
 
 // Download a Telegram voice file (getFile via the bot's telegram helper +
 // file download, same pattern as the get-code screenshot OCR). Null when
@@ -247,16 +208,14 @@ export async function deleteQuizAudio(storeCall, key) {
   }
 }
 
-// Append one finished word to a lesson's quiz record (creating it when the
-// lesson has none yet). audioKeys must already be ordered correct-first.
-// Returns the saved record.
-export async function appendQuizWord(storeCall, lessonId, lessonTitle, word, wordId, audioKeys) {
+// Append one finished word to a lesson's quiz record (creating it when
+// the lesson has none yet). Returns the saved record.
+export async function appendQuizWord(storeCall, lessonId, lessonTitle, word, wordId, audioKey, correctSlot) {
   const data = (await loadQuizData(storeCall, lessonId)) ?? { lessonId, lessonTitle, words: [] };
   if (!Array.isArray(data.words)) data.words = [];
   data.lessonId = lessonId;
   data.lessonTitle = lessonTitle;
-  data.words.push({ word: String(word ?? ""), wordId: String(wordId ?? ""), files: (audioKeys ?? []).slice(0, 3) });
+  data.words.push({ word: String(word ?? ""), wordId: String(wordId ?? ""), audio: String(audioKey ?? ""), correctSlot: Number(correctSlot) });
   await saveQuizData(storeCall, lessonId, data);
   return data;
 }
-

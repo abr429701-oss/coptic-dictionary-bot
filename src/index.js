@@ -1106,40 +1106,37 @@ async function lessonKeyboards(env, userId, lesson) {
 }
 
 // ---- Oral quiz (اختبار الشفوي, 2026-11-29) --------------------------------
-// Admin-only trial, Telegram only. Each word: 3 separate voices (shuffled),
-// each captioned with its number (١ / ٢ / ٣) + quiz poll, then the student
-// records the word. 1 mark for the poll + 1 for a valid recording. Words
-// come from loadQuizLesson(): the DO record the admin built with /addquiz
-// first, else the bundled trial lesson (R2, data/oral-quiz.json).
+// Admin-only trial, Telegram only. SINGLE-VOICE design (user order
+// 2026-11-29): each word is ONE voice ("واحد …، اتنين …، تلاتة …" in a
+// single file) + a quiz poll whose correct answer is the recording's
+// fixed correctSlot — no shuffling — then the student records the word.
+// 1 mark for the poll + 1 for a valid recording. Words come from
+// loadQuizLesson(): the DO record the admin built with /addquiz only —
+// the old 3-file bundle is obsolete and is never served.
 async function sendQuizWord(env, chatId, userId, attempt, wordIndex, marks, lesson) {
   const words = lesson.words;
   const entry = words[wordIndex];
   if (!entry) return;
-  const { order, correctPos } = shuffleQuizOrder();
-  // Fetch all 3 variants first: if any is missing, abort the word before
-  // sending anything, so the student never sees a partial set of voices
-  // with no poll after them.
-  const audios = await Promise.all(order.map((variantIndex) => fetchQuizVariantAudio(fetch, (payload) => storeCall(env, payload), entry, variantIndex)));
-  if (audios.some((audio) => !audio)) {
+  // Fetch the single voice first: if it is missing, abort the word
+  // before sending anything, so the student never sees a poll with no
+  // voice before it.
+  const audio = await fetchQuizAudio((payload) => storeCall(env, payload), entry);
+  if (!audio) {
     const failedUser = await getUser(env, userId);
     await saveUser(env, userId, { ...(failedUser ?? {}), oralQuiz: undefined });
-    await telegram(env, "sendMessage", { chat_id: chatId, text: "⚠️ أصوات الكلمة دي مش جاهزة دلوقتي — جرّب تاني." });
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "⚠️ صوت الكلمة دي مش جاهز دلوقتي — جرّب تاني." });
     return;
   }
-  // Three separate voice messages, each captioned with its slot number
-  // (١ / ٢ / ٣, shuffled) — the number is visible text under the voice,
-  // so the student always knows which pronunciation is which. Sent in
-  // order, one after another, then the quiz poll.
-  for (let position = 0; position < 3; position += 1) {
-    const sent = await sendPreparedVoice(env, chatId, null, Promise.resolve({ audio: audios[position], human: true }), -1, "", ORAL_QUIZ_SLOT_CAPTIONS[position]);
-    if (!sent?.ok) {
-      const failedUser = await getUser(env, userId);
-      await saveUser(env, userId, { ...(failedUser ?? {}), oralQuiz: undefined });
-      await telegram(env, "sendMessage", { chat_id: chatId, text: "⚠️ ما قدرتش أبعت الصوت — جرّب تاني." });
-      return;
-    }
+  // One voice message (no caption — the numbers are spoken inside the
+  // recording), then the quiz poll.
+  const sent = await sendPreparedVoice(env, chatId, null, Promise.resolve({ audio, human: true }), -1, "", "");
+  if (!sent?.ok) {
+    const failedUser = await getUser(env, userId);
+    await saveUser(env, userId, { ...(failedUser ?? {}), oralQuiz: undefined });
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "⚠️ ما قدرتش أبعت الصوت — جرّب تاني." });
+    return;
   }
-  const poll = await telegram(env, "sendPoll", buildQuizPollPayload(chatId, entry.word, correctPos));
+  const poll = await telegram(env, "sendPoll", buildQuizPollPayload(chatId, entry.word, entry.correctSlot));
   // Telegram's sendPoll returns a Message: the poll id lives at
   // result.poll.id, NOT result.id (a Message has message_id, not id).
   // Reading result.id gives null, the state is cleared, and the vote is
@@ -1153,14 +1150,35 @@ async function sendQuizWord(env, chatId, userId, attempt, wordIndex, marks, less
     return;
   }
   const stateUser = await getUser(env, userId);
-  await saveUser(env, userId, { ...(stateUser ?? {}), oralQuiz: newQuizState({ lessonId: lesson.lessonId, attempt, wordIndex, order, correctPos, pollId, pollMessageId, awaiting: "poll", marks }) });
+  await saveUser(env, userId, { ...(stateUser ?? {}), oralQuiz: newQuizState({ lessonId: lesson.lessonId, attempt, wordIndex, correctSlot: entry.correctSlot, pollId, pollMessageId, awaiting: "poll", marks }) });
+}
+
+// Shafawy grade post for one quiz step (2026-11-29, per-word posting):
+// fire-and-forget — the Sheet write must never delay or block the
+// student's reply. In tests (no ctx.waitUntil) inBackground awaits the
+// work, so the POST is observable there; in production it rides
+// ctx.waitUntil. The diagnostic record (oral:shafawy-last-post:<userId>)
+// is updated on every post, read by the temporary /__shafawy-debug
+// endpoint. A missing record means the POST never ran.
+async function queueQuizShafawyPost(env, ctx, quizUser, message, lesson, score, total, userId) {
+  await inBackground(ctx, (async () => {
+    try {
+      const identity = await resolveShafawyIdentity(env, quizUser, message);
+      const grade = buildShafawyGrade({ ...identity, lessonTitle: lesson.lessonTitle, score, total, platform: "تلجرام" });
+      const sheetPost = await postShafawyGrade(env.SHAFAWY_SHEET_URL, env.SHAFAWY_SHEET_SECRET, grade);
+      if (!sheetPost.ok) console.error("Shafawy grade post failed", sheetPost.error, "user", userId, "lesson", lesson.lessonTitle);
+      try {
+        await storeCall(env, { op: "put", key: `oral:shafawy-last-post:${userId}`, value: { at: new Date().toISOString(), ok: sheetPost.ok, error: sheetPost.error ?? null, row: sheetPost.row ?? null, lesson: lesson.lessonTitle } });
+      } catch { /* diagnostic only */ }
+    } catch { /* the Sheet write never fails the quiz */ }
+  })());
 }
 
 async function startOralQuiz(env, chatId, userId, lessonId = null) {
   const user = await getUser(env, userId);
   const store = (payload) => storeCall(env, payload);
   // Resolve the lesson: explicit → last opened lesson with quiz data →
-  // the bundled trial lesson. No data anywhere → the no-lesson text.
+  // the trial lesson. No data anywhere → the no-lesson text.
   let resolvedId = lessonId;
   if (!resolvedId && user?.lastLessonId && await quizHasData(store, user.lastLessonId)) resolvedId = user.lastLessonId;
   if (!resolvedId && await quizHasData(store, ORAL_QUIZ_LESSON_ID)) resolvedId = ORAL_QUIZ_LESSON_ID;
@@ -1169,12 +1187,31 @@ async function startOralQuiz(env, chatId, userId, lessonId = null) {
     await telegram(env, "sendMessage", { chat_id: chatId, text: ORAL_QUIZ_NO_LESSON_TEXT });
     return;
   }
-  // One attempt per lesson (2026-11-29): a student who already finished
-  // a lesson's quiz cannot retake it — the saved grade stands. The admin
-  // is exempt (testing). An abandoned attempt (no saved result) does not
-  // block re-entry. NOTE: the quiz is still an admin-only trial (the
-  // button and /oralquiz answer only the admin), so this gate fires the
-  // moment the trial opens to students.
+  // Shared cross-bot state (2026-11-29, keyed by the student's CODE):
+  // gate order — (1) shared COMPLETED → block (admin exempt); (2)
+  // shared IN-PROGRESS → resume after the last solved word; (3) local
+  // per-platform in-progress → resume; (4) fresh. A student with no
+  // code has no shared state — local only. The admin is exempt from the
+  // COMPLETED gate only; in-progress resumes for everyone, admin included.
+  const code = (await resolveShafawyIdentity(env, user, null))?.code ?? "";
+  const previous = user?.oralQuiz;
+  let resume = null;
+  if (code) {
+    const shared = await getSharedQuizState(store, code, resolvedId);
+    if (shared.done && !isAdmin(env, userId)) {
+      await telegram(env, "sendMessage", { chat_id: chatId, text: quizAlreadyDoneText(lesson.lessonTitle, shared.done.score, shared.done.total) });
+      return;
+    }
+    if (shared.progress && shared.progress.wordIndex > 0 && shared.progress.wordIndex < lesson.words.length) {
+      resume = { wordIndex: shared.progress.wordIndex, marks: shared.progress.marks ?? [] };
+    }
+  }
+  // One attempt per lesson (2026-11-29, per-platform): a student who
+  // already finished a lesson's quiz cannot retake it — the saved grade
+  // stands. The admin is exempt (testing). An abandoned attempt (no
+  // saved result) does not block re-entry. NOTE: the quiz is still an
+  // admin-only trial (the button and /oralquiz answer only the admin),
+  // so this gate fires the moment the trial opens to students.
   if (!isAdmin(env, userId)) {
     const done = await quizLessonCompleted(store, userId, resolvedId);
     if (done) {
@@ -1182,8 +1219,10 @@ async function startOralQuiz(env, chatId, userId, lessonId = null) {
       return;
     }
   }
-  const previous = user?.oralQuiz;
-  const attempt = (previous?.attempt ?? 0) + 1;
+  if (!resume && previous?.lessonId === resolvedId && (previous.wordIndex ?? 0) > 0 && previous.wordIndex < lesson.words.length) {
+    resume = { wordIndex: previous.wordIndex, marks: previous.marks ?? [] };
+  }
+  const attempt = resume ? (previous?.attempt ?? 1) : (previous?.attempt ?? 0) + 1;
   // Starting the quiz ends any other wait (cert/get-code/name/translate/
   // attendance, the quiz builder, and the dictionary-word recording
   // flows): the incoming voices belong to the quiz alone.
@@ -1192,11 +1231,16 @@ async function startOralQuiz(env, chatId, userId, lessonId = null) {
   // Stop the previous attempt's poll so a stale open poll cannot be voted
   // on after the quiz restarted (best effort — a failed stop is harmless).
   if (previous?.pollMessageId) await telegram(env, "stopPoll", { chat_id: chatId, message_id: previous.pollMessageId }).catch(() => null);
+  if (resume) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: quizResumeText(lesson.lessonTitle, resume.wordIndex) });
+    await sendQuizWord(env, chatId, userId, attempt, resume.wordIndex, resume.marks, lesson);
+    return;
+  }
   await sendQuizWord(env, chatId, userId, attempt, 0, [], lesson);
 }
 
 // A quiz-poll vote: record the poll mark (1 when the pick matches the
-// shuffled correct position) and move the word to the recording step.
+// recording's fixed correctSlot) and move the word to the recording step.
 async function handleOralQuizPollAnswer(env, pollAnswer) {
   const userId = pollAnswer?.user?.id;
   const pollId = pollAnswer?.poll_id;
@@ -1210,12 +1254,13 @@ async function handleOralQuizPollAnswer(env, pollAnswer) {
     await saveUser(env, userId, { ...user, oralQuiz: undefined });
     return;
   }
+  const correctSlot = quiz.correctSlot ?? quiz.correctPos ?? entry.correctSlot;
   const chosen = pollAnswer.option_ids?.[0];
-  const pollMark = chosen === quiz.correctPos ? 1 : 0;
+  const pollMark = chosen === correctSlot ? 1 : 0;
   const marks = [...(quiz.marks ?? [])];
   marks[quiz.wordIndex] = { poll: pollMark, record: 0 };
   await saveUser(env, userId, { ...user, oralQuiz: { ...quiz, awaiting: "record", marks } });
-  await telegram(env, "sendMessage", { chat_id: userId, text: quizPollFeedbackText(entry.word, chosen, quiz.correctPos) });
+  await telegram(env, "sendMessage", { chat_id: userId, text: quizPollFeedbackText(entry.word, chosen, correctSlot) });
 }
 
 // One tap on a lesson button sends the lesson's VIDEO only (user
@@ -1955,8 +2000,8 @@ import { getHiddenUi, setHiddenUi, toggleHiddenUi, stripHiddenCommands, stripHid
 import { LEARN_LEVELS } from "./learn-manifest.js";
 import { LEARN_IMPORT_KEY, LEARN_GET_CODE_TEXT, FINAL_EXAM_L1_TEXT, FINAL_EXAM_L2_TEXT, learnUploadItems, emptyImportState, normalizeImportState, importProgress, learnPendingItems, learnManifestHash, isImportStateTrusted, learnItemKey, findLearnLesson, learnLessonSendPlan, buildLearnMenus, mergeMenus, uploadLearnFile, runImportUploads, parseImportLearnArg, learnImportStartText, learnProgressText } from "./learn-import.js";
 import { ORAL_RECORD_BUTTON, lessonHasOral, findOralLesson, oralLessonTitle, validateOralVoice, getOralAttendance, markOralAttendance, listOralAttendance, oralPromptText, oralAcceptedText, oralRejectedText, ORAL_ALREADY_TEXT, ORAL_CANCEL_TEXT, ORAL_NO_LESSON_TEXT, ORAL_LESSON_HAS_NO_ORAL_TEXT, oralOwnListText, oralAdminListText } from "./oral-attendance.js";
-import { ORAL_QUIZ_BUTTON, ORAL_QUIZ_LESSON_ID, ORAL_QUIZ_SLOT_CAPTIONS, ORAL_QUIZ_POLL_OPTIONS, quizTotalMarks, shuffleQuizOrder, newQuizState, buildQuizPollPayload, quizPollFeedbackText, quizRecordPromptText, quizRejectedText, quizFinalText, getOralQuizResult, saveOralQuizResult, ORAL_QUIZ_CANCEL_TEXT, ORAL_QUIZ_NO_LESSON_TEXT, loadQuizLesson, loadQuizData, saveQuizData, quizDataKey, quizHasData, fetchQuizVariantAudio, quizAudioKey, materializeQuizRecord, listQuizResults, listQuizLessons, quizLessonForSync, quizAlreadyDoneText, quizLessonCompleted, formatQuizResults } from "./oral-quiz.js";
-import { ORAL_QUIZ_BUILD_MORE_BUTTON, ORAL_QUIZ_BUILD_DONE_BUTTON, ORAL_QUIZ_BUILD_CANCEL_TEXT, ORAL_QUIZ_BUILD_VOICE_STEPS, newBuildState, oralQuizLessonOptions, buildLessonPickerKeyboard, buildCorrectPickerKeyboard, buildMoreKeyboard, buildWordPromptText, buildVoicePromptText, buildCorrectPromptText, buildVoiceRejectedText, buildSavedText, buildDoneText, orderAudioKeys, downloadTelegramVoice, saveQuizAudio, deleteQuizAudio, appendQuizWord, ORAL_QUIZ_EDIT_REPLACE_BUTTON, ORAL_QUIZ_EDIT_DELETE_BUTTON, ORAL_QUIZ_EDIT_DONE_BUTTON, ORAL_QUIZ_EDIT_CONFIRM_DELETE_BUTTON, ORAL_QUIZ_EDIT_KEEP_BUTTON, ORAL_QUIZ_EDIT_CANCEL_TEXT, newEditState, buildWordPickerKeyboard, buildEditActionKeyboard, buildSlotPickerKeyboard, slotFromLabel, slotLabel, editReplacePromptText, editReplacedText, editDeleteConfirmText, editDeletedText, editDoneText, materializeWordToDo } from "./oral-quiz-builder.js";
+import { ORAL_QUIZ_BUTTON, ORAL_QUIZ_LESSON_ID, ORAL_QUIZ_POLL_OPTIONS, quizTotalMarks, quizScore, newQuizState, buildQuizPollPayload, quizPollFeedbackText, quizRecordPromptText, quizRejectedText, quizFinalText, getOralQuizResult, saveOralQuizResult, ORAL_QUIZ_CANCEL_TEXT, ORAL_QUIZ_NO_LESSON_TEXT, loadQuizLesson, loadQuizData, saveQuizData, quizDataKey, quizHasData, fetchQuizAudio, quizAudioKey, materializeQuizRecord, listQuizResults, listQuizLessons, quizLessonForSync, quizAlreadyDoneText, quizLessonCompleted, formatQuizResults, quizResumeText, getSharedQuizState, saveSharedQuizProgress, saveSharedQuizDone } from "./oral-quiz.js";
+import { ORAL_QUIZ_BUILD_MORE_BUTTON, ORAL_QUIZ_BUILD_DONE_BUTTON, ORAL_QUIZ_BUILD_CANCEL_TEXT, ORAL_QUIZ_BUILD_VOICE_STEPS, newBuildState, oralQuizLessonOptions, buildLessonPickerKeyboard, buildCorrectPickerKeyboard, buildMoreKeyboard, buildWordPromptText, buildVoicePromptText, buildCorrectPromptText, buildVoiceRejectedText, buildSavedText, buildDoneText, downloadTelegramVoice, saveQuizAudio, deleteQuizAudio, appendQuizWord, ORAL_QUIZ_EDIT_REPLACE_BUTTON, ORAL_QUIZ_EDIT_CHANGE_CORRECT_BUTTON, ORAL_QUIZ_EDIT_DELETE_BUTTON, ORAL_QUIZ_EDIT_DONE_BUTTON, ORAL_QUIZ_EDIT_CONFIRM_DELETE_BUTTON, ORAL_QUIZ_EDIT_KEEP_BUTTON, ORAL_QUIZ_EDIT_CANCEL_TEXT, newEditState, buildWordPickerKeyboard, buildEditActionKeyboard, editReplacePromptText, editReplacedText, editCorrectPromptText, editCorrectChangedText, editDeleteConfirmText, editDeletedText, editDoneText } from "./oral-quiz-builder.js";
 import { buildShafawyGrade, postShafawyGrade } from "./shafawy-sheet.js";
 
 // ---- reply-keyboard menus (real buttons under the field, no inline) --------
@@ -8542,7 +8587,7 @@ async function handleUpdate(update, env, ctx) {
           const option = oralQuizLessonOptions().find((o) => o.label === text);
           if (!option) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "اختار درس من الأزرار. (/cancel للإلغاء)" }); return; }
           const data = await loadQuizData((payload) => storeCall(env, payload), option.id);
-          await saveUser(env, userId, { ...buildUser, oralQuizBuild: { ...build, step: "word", lessonId: option.id, word: null, wordId: null, audioKeys: [] } });
+          await saveUser(env, userId, { ...buildUser, oralQuizBuild: { ...build, step: "word", lessonId: option.id, word: null, wordId: null, audioKey: null } });
           await telegram(env, "sendMessage", { chat_id: message.chat.id, text: buildWordPromptText(option.label, data?.words?.length ?? 0) });
           return;
         }
@@ -8550,22 +8595,21 @@ async function handleUpdate(update, env, ctx) {
           const word = String(text ?? "").trim().slice(0, 40);
           if (!word) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "ابعت الكلمة بالقبطي. (/cancel للإلغاء)" }); return; }
           const wordId = `w${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
-          await saveUser(env, userId, { ...buildUser, oralQuizBuild: { ...build, step: "voice1", word, wordId, audioKeys: [] } });
-          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: buildVoicePromptText(word, 1) });
+          await saveUser(env, userId, { ...buildUser, oralQuizBuild: { ...build, step: "voice", word, wordId, audioKey: null } });
+          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: buildVoicePromptText(word) });
           return;
         }
         if (build.step === "correct") {
           const correctPos = ORAL_QUIZ_POLL_OPTIONS.indexOf(text);
           if (correctPos < 0) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "دوس على الصح من الأزرار: الأولى أو التانية أو التالتة. (/cancel للإلغاء)" }); return; }
-          const ordered = orderAudioKeys(build.audioKeys, correctPos);
-          const record = await appendQuizWord((payload) => storeCall(env, payload), build.lessonId, oralLessonTitle(build.lessonId), build.word, build.wordId, ordered);
-          await saveUser(env, userId, { ...buildUser, oralQuizBuild: { ...build, step: "more", word: null, wordId: null, audioKeys: [] } });
+          const record = await appendQuizWord((payload) => storeCall(env, payload), build.lessonId, oralLessonTitle(build.lessonId), build.word, build.wordId, build.audioKey, correctPos);
+          await saveUser(env, userId, { ...buildUser, oralQuizBuild: { ...build, step: "more", word: null, wordId: null, audioKey: null } });
           await telegram(env, "sendMessage", { chat_id: message.chat.id, text: buildSavedText(build.word, oralLessonTitle(build.lessonId), record.words.length), reply_markup: buildMoreKeyboard() });
           return;
         }
         if (build.step === "more") {
           if (text === ORAL_QUIZ_BUILD_MORE_BUTTON) {
-            await saveUser(env, userId, { ...buildUser, oralQuizBuild: { ...build, step: "word", word: null, wordId: null, audioKeys: [] } });
+            await saveUser(env, userId, { ...buildUser, oralQuizBuild: { ...build, step: "word", word: null, wordId: null, audioKey: null } });
             await telegram(env, "sendMessage", { chat_id: message.chat.id, text: buildWordPromptText(oralLessonTitle(build.lessonId)) });
             return;
           }
@@ -8578,10 +8622,10 @@ async function handleUpdate(update, env, ctx) {
           await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "دوس «➕ كلمة تانية» أو «✅ خلصت». (/cancel للإلغاء)" });
           return;
         }
-        // Voice steps wait for a voice message, not text — remind the
+        // The voice step waits for a voice message, not text — remind the
         // admin what is expected and keep the wait open.
         if (ORAL_QUIZ_BUILD_VOICE_STEPS.includes(build.step)) {
-          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: buildVoicePromptText(build.word, Number(build.step.slice(-1))) });
+          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: buildVoicePromptText(build.word) });
           return;
         }
       }
@@ -8604,7 +8648,7 @@ async function handleUpdate(update, env, ctx) {
           const option = options.find((o) => o.label === text);
           if (!option) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "اختار درس من الأزرار. (/cancel للإلغاء)" }); return; }
           const lesson = await loadQuizLesson(store, option.id);
-          await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "word", lessonId: option.id, lessonTitle: lesson.lessonTitle, wordId: null, word: null, slot: null } });
+          await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "word", lessonId: option.id, lessonTitle: lesson.lessonTitle, wordId: null, word: null, correctSlot: null } });
           await telegram(env, "sendMessage", { chat_id: message.chat.id, text: `✏️ درس «${lesson.lessonTitle}» — اختار الكلمة:`, reply_markup: buildWordPickerKeyboard(lesson.words) });
           return;
         }
@@ -8616,20 +8660,24 @@ async function handleUpdate(update, env, ctx) {
             return;
           }
           // Resolve the word through the materialized record (not the
-          // loaded lesson): bundled words get their wordId here, and
-          // the voice/delete steps load the same record, so the id
-          // in state always matches.
+          // loaded lesson): the id in state always matches the record
+          // the voice/delete steps load later.
           const record = await materializeQuizRecord(store, edit.lessonId);
           const word = record?.words?.find((w) => w.word === text);
           if (!word) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "اختار كلمة من الأزرار. (/cancel للإلغاء)" }); return; }
-          await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "action", wordId: word.wordId, word: word.word, slot: null } });
+          await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "action", wordId: word.wordId, word: word.word, correctSlot: word.correctSlot } });
           await telegram(env, "sendMessage", { chat_id: message.chat.id, text: `✏️ كلمة ${word.word} — عايز تعمل إيه؟`, reply_markup: buildEditActionKeyboard() });
           return;
         }
         if (edit.step === "action") {
           if (text === ORAL_QUIZ_EDIT_REPLACE_BUTTON) {
-            await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "slot", slot: null } });
-            await telegram(env, "sendMessage", { chat_id: message.chat.id, text: `أنهي نطق عايز تبدّله في كلمة ${edit.word}؟`, reply_markup: buildSlotPickerKeyboard() });
+            await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "voice" } });
+            await telegram(env, "sendMessage", { chat_id: message.chat.id, text: editReplacePromptText(edit.word) });
+            return;
+          }
+          if (text === ORAL_QUIZ_EDIT_CHANGE_CORRECT_BUTTON) {
+            await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "correct" } });
+            await telegram(env, "sendMessage", { chat_id: message.chat.id, text: editCorrectPromptText(edit.word), reply_markup: buildCorrectPickerKeyboard() });
             return;
           }
           if (text === ORAL_QUIZ_EDIT_DELETE_BUTTON) {
@@ -8637,14 +8685,20 @@ async function handleUpdate(update, env, ctx) {
             await telegram(env, "sendMessage", { chat_id: message.chat.id, text: editDeleteConfirmText(edit.word, edit.lessonTitle), reply_markup: { keyboard: [[{ text: ORAL_QUIZ_EDIT_CONFIRM_DELETE_BUTTON }], [{ text: ORAL_QUIZ_EDIT_KEEP_BUTTON }]], resize_keyboard: true } });
             return;
           }
-          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "اختار من الأزرار: بدّل نطق أو احذف الكلمة. (/cancel للإلغاء)" });
+          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "اختار من الأزرار: بدّل الفويس أو غيّر رقم الصح أو احذف الكلمة. (/cancel للإلغاء)" });
           return;
         }
-        if (edit.step === "slot") {
-          const slot = slotFromLabel(text);
-          if (slot < 0 || slot > 2) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "اختار النطق من الأزرار: الأولى أو التانية أو التالتة. (/cancel للإلغاء)" }); return; }
-          await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "voice", slot } });
-          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: editReplacePromptText(edit.word, slot) });
+        if (edit.step === "correct") {
+          const correctSlot = ORAL_QUIZ_POLL_OPTIONS.indexOf(text);
+          if (correctSlot < 0 || correctSlot > 2) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "اختار الرقم الصح من الأزرار: الأولى أو التانية أو التالتة. (/cancel للإلغاء)" }); return; }
+          const record = await materializeQuizRecord(store, edit.lessonId);
+          const target = record?.words?.find((w) => w.wordId === edit.wordId);
+          if (record && target) {
+            record.words = record.words.map((w) => (w.wordId === edit.wordId ? { ...w, correctSlot } : w));
+            await saveQuizData(store, edit.lessonId, record);
+          }
+          await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "word", wordId: null, word: null, correctSlot: null } });
+          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: editCorrectChangedText(edit.word, correctSlot, edit.lessonTitle), reply_markup: buildWordPickerKeyboard(record?.words ?? []) });
           return;
         }
         if (edit.step === "confirm") {
@@ -8652,16 +8706,13 @@ async function handleUpdate(update, env, ctx) {
             const record = await materializeQuizRecord(store, edit.lessonId);
             const target = record?.words?.find((w) => w.wordId === edit.wordId);
             if (record && target) {
-              // Delete the word's DO audio keys (a bundled word has none —
-              // its R2 files stay in the bucket, unreferenced).
-              if (target.source === "do") {
-                for (const key of target.files ?? []) await deleteQuizAudio(store, key);
-              }
+              // Delete the word's single DO audio key.
+              if (target.audio) await deleteQuizAudio(store, target.audio);
               record.words = record.words.filter((w) => w.wordId !== edit.wordId);
               await saveQuizData(store, edit.lessonId, record);
             }
             const remaining = record?.words?.length ?? 0;
-            await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "word", wordId: null, word: null, slot: null } });
+            await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "word", wordId: null, word: null, correctSlot: null } });
             await telegram(env, "sendMessage", { chat_id: message.chat.id, text: editDeletedText(edit.word, edit.lessonTitle, remaining), reply_markup: buildWordPickerKeyboard(record?.words ?? []) });
             return;
           }
@@ -8676,7 +8727,7 @@ async function handleUpdate(update, env, ctx) {
         // The voice step waits for a voice message, not text — remind
         // the admin what is expected and keep the wait open.
         if (edit.step === "voice") {
-          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: editReplacePromptText(edit.word, edit.slot ?? 0) });
+          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: editReplacePromptText(edit.word) });
           return;
         }
       }
@@ -9437,9 +9488,10 @@ async function handleUpdate(update, env, ctx) {
       return;
     }
     // /addquiz — admin only, hidden: build an oral quiz yourself, from
-    // the bot — pick a lesson, send a word, send its 3 pronunciations,
-    // tap which one is correct. Voices are stored in the UserStore DO
-    // (no R2 write from the Worker), so it costs 0 Worker requests.
+    // the bot — pick a lesson, send a word, send ONE voice (the 3
+    // pronunciations spoken in one file), tap which number is correct.
+    // Voices are stored in the UserStore DO (no R2 write from the
+    // Worker), so it costs 0 Worker requests.
     // A student typing it gets no reply at all (general section below).
     if (text === "/addquiz") {
       const buildUser = await getUser(env, userId);
@@ -9447,9 +9499,8 @@ async function handleUpdate(update, env, ctx) {
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "🎙 اختار الدرس اللي عايز تضيف له اختبار شفوي:", reply_markup: buildLessonPickerKeyboard() });
       return;
     }
-    // /editquiz — admin only, hidden: replace one of a word's 3
-    // pronunciations or delete the whole word. Replacing keeps the
-    // slot's role (slot 0 stays correct, slots 1–2 stay wrong).
+    // /editquiz — admin only, hidden: replace a word's single voice,
+    // change which number is correct, or delete the whole word.
     // A student typing it gets no reply at all (general section below).
     if (text === "/editquiz") {
       const editUser = await getUser(env, userId);
@@ -9673,7 +9724,7 @@ async function handleUpdate(update, env, ctx) {
       return;
     }
     if (user?.oralQuizBuild || user?.oralQuizEdit) {
-      const keys = Array.isArray(user.oralQuizBuild.audioKeys) ? user.oralQuizBuild.audioKeys.filter(Boolean) : [];
+      const keys = user.oralQuizBuild?.audioKey ? [user.oralQuizBuild.audioKey] : (Array.isArray(user.oralQuizBuild?.audioKeys) ? user.oralQuizBuild.audioKeys.filter(Boolean) : []);
       for (const key of keys) await deleteQuizAudio((payload) => storeCall(env, payload), key);
       await saveUser(env, userId, { ...user, oralQuizBuild: undefined, oralQuizEdit: undefined });
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: ORAL_QUIZ_BUILD_CANCEL_TEXT });
@@ -9856,11 +9907,9 @@ async function handleUpdate(update, env, ctx) {
     }
   }
   // Oral-quiz editor (/editquiz): a voice message while the admin is in
-  // the replace step IS the new pronunciation for that slot — validate
-  // it, download it and overwrite the slot's audio in the DO. A bundled
-  // (R2) word is materialized to the DO first (its 3 variants are
-  // downloaded), so the edit is uniform. The slot's role is kept: slot
-  // 0 stays correct, slots 1–2 stay wrong.
+  // the replace step IS the word's new single voice — validate it,
+  // download it and overwrite the word's DO audio key. The correct
+  // number is untouched (change it with «🔢 غيّر رقم الصح»).
   if (message.voice || message.audio) {
     const editUser = await getUser(env, userId);
     const edit = editUser?.oralQuizEdit;
@@ -9870,7 +9919,7 @@ async function handleUpdate(update, env, ctx) {
       } else {
         const check = validateOralVoice(message.voice ?? message.audio);
         if (!check.ok) {
-          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: buildVoiceRejectedText(edit.word, edit.slot + 1, check.reason) });
+          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: buildVoiceRejectedText(edit.word, check.reason) });
           return;
         }
         const bytes = await downloadTelegramVoice(env, (message.voice ?? message.audio).file_id, (method, payload) => telegram(env, method, payload));
@@ -9882,38 +9931,27 @@ async function handleUpdate(update, env, ctx) {
         const record = await materializeQuizRecord(store, edit.lessonId);
         const word = record?.words?.find((w) => w.wordId === edit.wordId);
         if (!word) {
-          await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "word", wordId: null, word: null, slot: null } });
+          await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "word", wordId: null, word: null, correctSlot: null } });
           await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "⚠️ الكلمة دي مبقتش موجودة — اختار كلمة تانية." });
           return;
         }
-        let savedWord = word;
-        if (word.source === "r2") {
-          savedWord = await materializeWordToDo(fetch, store, edit.lessonId, word);
-          if (!savedWord) {
-            await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "⚠️ ما قدرتش أجيب الفويسات القديمة — جرّب تاني." });
-            return;
-          }
-          record.words = record.words.map((w) => (w.wordId === edit.wordId ? savedWord : w));
-        }
-        const key = quizAudioKey(edit.lessonId, edit.wordId, edit.slot);
+        const key = word.audio || quizAudioKey(edit.lessonId, edit.wordId);
         await saveQuizAudio(store, key, bytes);
-        savedWord.files[edit.slot] = key;
-        savedWord.source = "do";
-        record.words = record.words.map((w) => (w.wordId === edit.wordId ? savedWord : w));
+        record.words = record.words.map((w) => (w.wordId === edit.wordId ? { ...w, audio: key } : w));
         await saveQuizData(store, edit.lessonId, record);
-        await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "word", wordId: null, word: null, slot: null } });
-        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: editReplacedText(edit.word, edit.slot, edit.lessonTitle), reply_markup: buildWordPickerKeyboard(record.words) });
+        await saveUser(env, userId, { ...editUser, oralQuizEdit: { ...edit, step: "word", wordId: null, word: null, correctSlot: null } });
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: editReplacedText(edit.word, edit.lessonTitle), reply_markup: buildWordPickerKeyboard(record.words) });
         return;
       }
     }
   }
   // Oral-quiz builder (/addquiz): a voice message while the admin is in
-  // a voice step IS one of the 3 pronunciations — validate it by metadata
+  // the voice step IS the word's single voice — validate it by metadata
   // (same rule as attendance), download it (getFile) and store it in the
   // UserStore DO as base64 (the Worker has no R2 write binding), then
-  // advance to the next step. The recording is never forwarded anywhere.
-  // A voice in any other builder step falls through to the quiz /
-  // attendance handling below.
+  // ask which number is correct. The recording is never forwarded
+  // anywhere. A voice in any other builder step falls through to the
+  // quiz / attendance handling below.
   if (message.voice || message.audio) {
     const buildUser = await getUser(env, userId);
     const build = buildUser?.oralQuizBuild;
@@ -9921,10 +9959,9 @@ async function handleUpdate(update, env, ctx) {
       if (!isAdmin(env, userId)) {
         await saveUser(env, userId, { ...buildUser, oralQuizBuild: undefined, oralQuizEdit: undefined });
       } else {
-        const slot = Number(build.step.slice(-1)) - 1; // 0, 1, 2
         const check = validateOralVoice(message.voice ?? message.audio);
         if (!check.ok) {
-          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: buildVoiceRejectedText(build.word, slot + 1, check.reason) });
+          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: buildVoiceRejectedText(build.word, check.reason) });
           return;
         }
         const bytes = await downloadTelegramVoice(env, (message.voice ?? message.audio).file_id, (method, payload) => telegram(env, method, payload));
@@ -9932,17 +9969,10 @@ async function handleUpdate(update, env, ctx) {
           await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "⚠️ ما قدرتش أنزّل الصوت — ابعته تاني." });
           return;
         }
-        const key = quizAudioKey(build.lessonId, build.wordId, slot);
+        const key = quizAudioKey(build.lessonId, build.wordId);
         await saveQuizAudio((payload) => storeCall(env, payload), key, bytes);
-        const audioKeys = [...(build.audioKeys ?? [])];
-        audioKeys[slot] = key;
-        const nextStep = slot === 0 ? "voice2" : slot === 1 ? "voice3" : "correct";
-        await saveUser(env, userId, { ...buildUser, oralQuizBuild: { ...build, step: nextStep, audioKeys } });
-        if (nextStep === "correct") {
-          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: buildCorrectPromptText(build.word), reply_markup: buildCorrectPickerKeyboard() });
-        } else {
-          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: buildVoicePromptText(build.word, slot + 2) });
-        }
+        await saveUser(env, userId, { ...buildUser, oralQuizBuild: { ...build, step: "correct", audioKey: key } });
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: buildCorrectPromptText(build.word), reply_markup: buildCorrectPickerKeyboard() });
         return;
       }
     }
@@ -9978,34 +10008,33 @@ async function handleUpdate(update, env, ctx) {
       }
       const marks = [...(quiz.marks ?? [])];
       marks[quiz.wordIndex] = { poll: marks[quiz.wordIndex]?.poll ?? 0, record: 1 };
+      const runningScore = quizScore(marks);
+      const total = quizTotalMarks(words);
       const nextIndex = quiz.wordIndex + 1;
+      // Shared cross-bot state (2026-11-29, keyed by the student's
+      // CODE): the word is solved only now (poll + recording both done),
+      // so save progress pointing at the NEXT word — another bot resumes
+      // from there. Per-word Shafawy posting (user order, "هذا مهم جداً"):
+      // POST the RUNNING score to the Sheet immediately, never waiting
+      // for the quiz to end; the macro upserts by (code, lesson) and
+      // recomputes the total, so repeated posts are safe. The last
+      // word's post is the final post below (same score, idempotent).
+      const identity = await resolveShafawyIdentity(env, quizUser, message);
+      const code = identity.code ?? "";
       if (nextIndex < words.length) {
+        if (code) await saveSharedQuizProgress((payload) => storeCall(env, payload), code, quiz.lessonId, { wordIndex: nextIndex, marks, score: runningScore, total });
+        await queueQuizShafawyPost(env, ctx, quizUser, message, lesson, runningScore, total, userId);
         await sendQuizWord(env, message.chat.id, userId, quiz.attempt, nextIndex, marks, lesson);
         return;
       }
-      const score = marks.reduce((sum, m) => sum + (m?.poll ?? 0) + (m?.record ?? 0), 0);
-      await saveOralQuizResult((payload) => storeCall(env, payload), userId, quizUser.name ?? message.from?.first_name ?? "", quiz.lessonId, score, quizTotalMarks(words), marks);
+      await saveOralQuizResult((payload) => storeCall(env, payload), userId, quizUser.name ?? message.from?.first_name ?? "", quiz.lessonId, runningScore, total, marks);
+      if (code) await saveSharedQuizDone((payload) => storeCall(env, payload), code, quiz.lessonId, { score: runningScore, total });
       await saveUser(env, userId, { ...quizUser, oralQuiz: undefined });
       patchRegisteredCache(userId, { oralQuiz: undefined });
-      // Shafawy grade (2026-11-29): fire-and-forget — the Sheet write
-      // must never delay or block the student's result message. In tests
-      // (no ctx.waitUntil) inBackground awaits the work, so the POST is
-      // observable there; in production it rides ctx.waitUntil.
-      await inBackground(ctx, (async () => {
-        try {
-          const identity = await resolveShafawyIdentity(env, quizUser, message);
-          const grade = buildShafawyGrade({ ...identity, lessonTitle: lesson.lessonTitle, score, total: quizTotalMarks(words), platform: "تلجرام" });
-          const sheetPost = await postShafawyGrade(env.SHAFAWY_SHEET_URL, env.SHAFAWY_SHEET_SECRET, grade);
-          if (!sheetPost.ok) console.error("Shafawy grade post failed", sheetPost.error, "user", userId, "lesson", lesson.lessonTitle);
-          // Diagnostic record (29 Nov 2026): the last Sheet POST outcome
-          // for this student, read by the temporary /__shafawy-debug
-          // endpoint. A missing record means the POST never ran.
-          try {
-            await storeCall(env, { op: "put", key: `oral:shafawy-last-post:${userId}`, value: { at: new Date().toISOString(), ok: sheetPost.ok, error: sheetPost.error ?? null, row: sheetPost.row ?? null, lesson: lesson.lessonTitle } });
-          } catch { /* diagnostic only */ }
-        } catch { /* the Sheet write never fails the quiz */ }
-      })());
-      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: quizFinalText(score, quizTotalMarks(words), marks, words, lesson.lessonTitle) });
+      // Final Shafawy post: same final score as the last per-word post
+      // would have carried — idempotent by upsert.
+      await queueQuizShafawyPost(env, ctx, quizUser, message, lesson, runningScore, total, userId);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: quizFinalText(runningScore, total, marks, words, lesson.lessonTitle) });
       return;
     }
   }
@@ -10540,7 +10569,8 @@ export default {
         const before = await loadQuizData(sc, ORAL_QUIZ_LESSON_ID);
         let audioDeleted = 0;
         for (const w of (before?.words ?? [])) {
-          for (const key of (w?.files ?? [])) {
+          const keys = w?.audio ? [w.audio] : (Array.isArray(w?.files) ? w.files : []);
+          for (const key of keys) {
             if (typeof key === "string" && key.startsWith("oral:quiz-audio:")) {
               try { await sc({ op: "delete", key }); audioDeleted += 1; } catch { /* best effort */ }
             }
@@ -10701,11 +10731,12 @@ export default {
     // Shared quiz data for the other bots (2026-11-29, user order): what
     // he adds with /addquiz (and edits with /editquiz) on Telegram must
     // reach WhatsApp and Messenger. GET /quiz-data serves the SAME lesson
-    // data Telegram serves — DO records plus the bundled trial lesson —
-    // authenticated with the registry secret (the same Bearer both bots
-    // already hold). No lesson param -> the lesson list (button
-    // visibility); ?lesson=<id> -> the full lesson with audio inlined as
-    // base64. A missing lesson answers {ok:false, error:"no-lesson"}.
+    // data Telegram serves — DO records only (the obsolete 3-file bundle
+    // is never served) — authenticated with the registry secret (the same
+    // Bearer both bots already hold). No lesson param -> the lesson list
+    // (button visibility); ?lesson=<id> -> the full lesson with the
+    // single audio per word inlined as base64 plus its correctSlot.
+    // A missing lesson answers {ok:false, error:"no-lesson"}.
     // One Worker request per call.
     if (url.pathname === "/quiz-data") {
       if (!getCodeRegistryAuthOk(request, env)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
@@ -10716,9 +10747,80 @@ export default {
         const lessons = await listQuizLessons(sc);
         return Response.json({ ok: true, lessons });
       }
-      const lesson = await quizLessonForSync(fetch, sc, lessonId);
+      const lesson = await quizLessonForSync(sc, lessonId);
       if (!lesson) return Response.json({ ok: false, error: "no-lesson" });
       return Response.json({ ok: true, lesson });
+    }
+    // Shared cross-bot quiz state (2026-11-29, user order — the contract
+    // WhatsApp + Messenger build against): progress + completion keyed by
+    // the student's CODE, stored in this Worker's UserStore DO:
+    //   oral:shared-progress:<code>:<lessonId>
+    //     → { lessonId, wordIndex, marks, score, total, updatedAt }
+    //       wordIndex is the NEXT word to solve (earlier words are done).
+    //   oral:shared-done:<code>:<lessonId>
+    //     → { lessonId, score, total, at }
+    // Auth: `Authorization: Bearer <GETCODE_REGISTRY_SECRET>` (the same
+    // Bearer both bots already hold for /quiz-data). No code → no shared
+    // state: the caller falls back to per-platform state only.
+    //   GET /quiz-progress?code=<code>&lesson=<lessonId>
+    //     → { ok:true, found, completed:{score,total,at}|null,
+    //         progress:{lessonId,wordIndex,marks,score,total,updatedAt}|null }
+    //     found is true when either half exists. Read at quiz start:
+    //     completed → block with the already-done text (admin exempt);
+    //     else progress with wordIndex>0 → resume after the last solved
+    //     word ("هنكمل من الكلمة رقم N"); else fresh.
+    //   POST /quiz-progress  { code, lessonId, wordIndex, marks, score, total }
+    //     → { ok:true, progress } — save after EACH solved word (poll +
+    //       recording both done). marks is [{poll:0|1, record:0|1}, …].
+    //   POST /quiz-done  { code, lessonId, score, total }
+    //     → { ok:true, done } — mark completed at quiz end; also clears
+    //       the progress record, so a later start blocks, never resumes.
+    // Bad code/lesson/shape → { ok:false, error:"bad-input" } (400);
+    // missing/wrong Bearer → { ok:false, error:"unauthorized" } (401).
+    // One Worker request per call.
+    if (url.pathname === "/quiz-progress") {
+      if (!getCodeRegistryAuthOk(request, env)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+      const sc = (payload) => storeCall(env, payload);
+      if (request.method === "GET") {
+        const code = String(url.searchParams.get("code") ?? "").trim();
+        const lessonId = String(url.searchParams.get("lesson") ?? "").trim();
+        if (!code || !lessonId) return Response.json({ ok: false, error: "bad-input" }, { status: 400 });
+        const state = await getSharedQuizState(sc, code, lessonId);
+        return Response.json({ ok: true, found: Boolean(state.done || state.progress), completed: state.done, progress: state.progress });
+      }
+      if (request.method === "POST") {
+        let body = {};
+        try { body = await request.json(); } catch { return Response.json({ ok: false, error: "bad-request" }, { status: 400 }); }
+        const code = String(body.code ?? "").trim();
+        const lessonId = String(body.lessonId ?? "").trim();
+        const wordIndex = Number(body.wordIndex);
+        const marks = Array.isArray(body.marks) ? body.marks : null;
+        const score = Number(body.score);
+        const total = Number(body.total);
+        if (!code || !lessonId || !Number.isInteger(wordIndex) || wordIndex < 0 || !marks || !Number.isFinite(score) || !Number.isFinite(total)) {
+          return Response.json({ ok: false, error: "bad-input" }, { status: 400 });
+        }
+        const progress = await saveSharedQuizProgress(sc, code, lessonId, { wordIndex, marks, score, total });
+        if (!progress) return Response.json({ ok: false, error: "bad-input" }, { status: 400 });
+        return Response.json({ ok: true, progress });
+      }
+      return Response.json({ ok: false, error: "bad-method" }, { status: 405 });
+    }
+    if (url.pathname === "/quiz-done") {
+      if (!getCodeRegistryAuthOk(request, env)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+      if (request.method !== "POST") return Response.json({ ok: false, error: "bad-method" }, { status: 405 });
+      let body = {};
+      try { body = await request.json(); } catch { return Response.json({ ok: false, error: "bad-request" }, { status: 400 }); }
+      const code = String(body.code ?? "").trim();
+      const lessonId = String(body.lessonId ?? "").trim();
+      const score = Number(body.score);
+      const total = Number(body.total);
+      if (!code || !lessonId || !Number.isFinite(score) || !Number.isFinite(total)) {
+        return Response.json({ ok: false, error: "bad-input" }, { status: 400 });
+      }
+      const done = await saveSharedQuizDone((payload) => storeCall(env, payload), code, lessonId, { score, total });
+      if (!done) return Response.json({ ok: false, error: "bad-input" }, { status: 400 });
+      return Response.json({ ok: true, done });
     }
     // Live code check for the greeting's name (see lookupCodeName): the
     // sheet only supplies the name — eligibility is the form's own list.
