@@ -22,11 +22,20 @@ export function cairoDateTime(date = new Date()) {
   return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}`;
 }
 
+// The quiz's lessonTitle carries a level prefix ("المستوى الأول — الدرس
+// الاول"); the Sheet columns are the short lesson titles, so strip the
+// prefix before matching. A title with no prefix passes through.
+export function shafawyLessonTitle(lessonTitle) {
+  const title = String(lessonTitle ?? "").trim();
+  const dash = title.indexOf(" — ");
+  return dash >= 0 ? title.slice(dash + 3).trim() : title;
+}
+
 export function buildShafawyGrade({ name, code, lessonTitle, score, total, at, platform }) {
   return {
     name: String(name ?? "").trim(),
     code: String(code ?? "").trim(),
-    lesson: String(lessonTitle ?? "").trim(),
+    lesson: shafawyLessonTitle(lessonTitle),
     score: Number(score),
     total: Number(total),
     date: cairoDateTime(at),
@@ -44,7 +53,11 @@ export async function postShafawyGrade(url, secret, grade, fetchImpl = fetch) {
       signal: AbortSignal.timeout(10000),
     });
     const data = await resp.json().catch(() => null);
-    if (!resp.ok || !data || data.ok !== true) return { ok: false, error: "shafawy-unreadable" };
+    // A doGet-shaped reply ({ok:true, service} — what a POST turned
+    // into a GET by a redirect returns) is NOT a written grade: a real
+    // write always carries a numeric row. Treat it as a failure, never
+    // as a silent success.
+    if (!resp.ok || !data || data.ok !== true || typeof data.row !== "number") return { ok: false, error: "shafawy-unreadable" };
     return { ok: true, row: data.row ?? null, updated: data.updated ?? false };
   } catch {
     return { ok: false, error: "shafawy-unreachable" };

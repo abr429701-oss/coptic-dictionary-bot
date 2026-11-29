@@ -9995,7 +9995,14 @@ async function handleUpdate(update, env, ctx) {
         try {
           const identity = await resolveShafawyIdentity(env, quizUser, message);
           const grade = buildShafawyGrade({ ...identity, lessonTitle: lesson.lessonTitle, score, total: quizTotalMarks(words), platform: "تلجرام" });
-          await postShafawyGrade(env.SHAFAWY_SHEET_URL, env.SHAFAWY_SHEET_SECRET, grade);
+          const sheetPost = await postShafawyGrade(env.SHAFAWY_SHEET_URL, env.SHAFAWY_SHEET_SECRET, grade);
+          if (!sheetPost.ok) console.error("Shafawy grade post failed", sheetPost.error, "user", userId, "lesson", lesson.lessonTitle);
+          // Diagnostic record (29 Nov 2026): the last Sheet POST outcome
+          // for this student, read by the temporary /__shafawy-debug
+          // endpoint. A missing record means the POST never ran.
+          try {
+            await storeCall(env, { op: "put", key: `oral:shafawy-last-post:${userId}`, value: { at: new Date().toISOString(), ok: sheetPost.ok, error: sheetPost.error ?? null, row: sheetPost.row ?? null, lesson: lesson.lessonTitle } });
+          } catch { /* diagnostic only */ }
         } catch { /* the Sheet write never fails the quiz */ }
       })());
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: quizFinalText(score, quizTotalMarks(words), marks, words, lesson.lessonTitle) });
@@ -10513,6 +10520,24 @@ export default {
         usersStore: Boolean(env.USERS),
         driveConfigured: Boolean(await driveConfig(env).catch(() => null)),
       });
+    }
+    // TEMPORARY diagnostic (29 Nov 2026): why the admin's quiz grade
+    // did not reach the Shafawy sheet. REMOVE after the diagnosis.
+    // Bearer <SHAFAWY_SHEET_SECRET>; returns no secret values.
+    if (request.method === "GET" && url.pathname === "/__shafawy-debug") {
+      if (!env.SHAFAWY_SHEET_SECRET || request.headers.get("authorization") !== `Bearer ${env.SHAFAWY_SHEET_SECRET}`) {
+        return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+      }
+      const adminQuiz = await getOralQuizResult((payload) => storeCall(env, payload), 813894692);
+      let lastPost = null;
+      try { lastPost = (await storeCall(env, { op: "get", key: "oral:shafawy-last-post:813894692" })).value ?? null; } catch { lastPost = null; }
+      const flags = await featureFlags(env).catch(() => ({}));
+      let lessonL1_03 = null;
+      try {
+        const lesson = await loadQuizLesson((payload) => storeCall(env, payload), "m_learn_l1_03");
+        lessonL1_03 = lesson ? { title: lesson.lessonTitle, wordCount: lesson.words?.length ?? 0, words: (lesson.words ?? []).map((w) => w.word) } : null;
+      } catch { lessonL1_03 = null; }
+      return Response.json({ ok: true, urlSet: Boolean(env.SHAFAWY_SHEET_URL), secretSet: Boolean(env.SHAFAWY_SHEET_SECRET), pollerOn: flags?.poller === true, adminQuiz, lastPost, lessonL1_03 });
     }
     // Lesson media proxy (see LESSON_MEDIA_IDS): stream a lesson video or
     // photo from Drive with clean media headers. /video/<id> is kept for

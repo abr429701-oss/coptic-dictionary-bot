@@ -26,6 +26,18 @@ test("shafawy: grade row carries the Sheet columns, trimmed, platform defaults t
     date: "2026-11-29 06:00",
     platform: "تلجرام",
   });
+  // The quiz's lessonTitle carries a level prefix ("المستوى الأول — الدرس
+  // الاول"); the Sheet columns are the short titles, so the prefix is
+  // stripped — a prefixed title that kept the prefix matched no column
+  // and the grade never landed (live bug 29 Nov ~06:28).
+  assert.equal(
+    buildShafawyGrade({ name: "N", code: "1", lessonTitle: "المستوى الأول — الدرس الاول", score: 2, total: 2 }).lesson,
+    "الدرس الاول",
+  );
+  assert.equal(
+    buildShafawyGrade({ name: "N", code: "1", lessonTitle: "المستوى الثاني — الدرس الثالث", score: 2, total: 2 }).lesson,
+    "الدرس الثالث",
+  );
   // A student with no code yet still gets a row (blank code — the script
   // appends instead of upserting).
   assert.equal(buildShafawyGrade({ name: "X", code: "", lessonTitle: "L", score: 1, total: 2 }).code, "");
@@ -50,6 +62,12 @@ test("shafawy: POST sends the grade + secret as JSON; never throws", async () =>
   assert.deepEqual(await postShafawyGrade("", "s3cr3t", grade, stub), { ok: false, error: "shafawy-unconfigured" });
   assert.deepEqual(await postShafawyGrade("https://script.example/exec", "", grade, stub), { ok: false, error: "shafawy-unconfigured" });
   assert.equal(seen.length, 1);
+
+  // A doGet-shaped reply ({ok:true, service} — what a POST turned into
+  // a GET by a redirect returns) is NOT a written grade: it carries no
+  // row, so it must fail, never silently succeed.
+  const getShapedStub = async () => Response.json({ ok: true, service: "shafawy-grades" });
+  assert.deepEqual(await postShafawyGrade("https://script.example/exec", "s3cr3t", grade, getShapedStub), { ok: false, error: "shafawy-unreadable" });
 
   // Script says no, or the network dies: an error object, never a throw.
   const noStub = async () => Response.json({ ok: false, error: "unauthorized" });
