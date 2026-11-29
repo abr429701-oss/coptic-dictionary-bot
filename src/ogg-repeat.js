@@ -132,8 +132,7 @@ export function repeatSingleWordOgg(input, { times = 3, pauseMs = 700, requireMa
   const gapPackets = Math.max(0, Math.round(pauseMs / 20));
   const gapSamples = gapPackets * 960;
   const stride = copySamples + gapSamples;
-  const gap = new Uint8Array(gapPackets * 3);
-  for (let i = 0; i < gapPackets; i++) gap.set([0xf8, 0xff, 0xfe], i * 3);
+  const gap = silenceGap(gapPackets);
 
   const output = [];
   let sequence = 0;
@@ -165,6 +164,14 @@ export function repeatSingleWordOgg(input, { times = 3, pauseMs = 700, requireMa
   // single-word files; only memoize the proven single-word case.
   if (requireMarker) singleWordMemo.set(result.buffer, true);
   return result.buffer;
+}
+
+// One 20 ms Opus silence packet per gap packet (3 bytes each), the same
+// silence the repeat function uses between copies.
+function silenceGap(gapPackets) {
+  const gap = new Uint8Array(gapPackets * 3);
+  for (let i = 0; i < gapPackets; i++) gap.set([0xf8, 0xff, 0xfe], i * 3);
+  return gap;
 }
 
 // True when the file was built by the single-word generator (new voice), false for older files.

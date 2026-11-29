@@ -1,0 +1,38 @@
+{
+  "lessonId": "m_learn_l1_03",
+  "lessonTitle": "الدرس الاول",
+  "words": [
+    {
+      "files": [
+        "at-correct.ogg",
+        "at-wrong1.ogg",
+        "at-wrong2.ogg"
+      ],
+      "word": "Ⲁⲧ"
+    },
+    {
+      "files": [
+        "ta-correct.ogg",
+        "ta-wrong1.ogg",
+        "ta-wrong2.ogg"
+      ],
+      "word": "Ⲧⲁ"
+    },
+    {
+      "files": [
+        "san-correct.ogg",
+        "san-wrong1.ogg",
+        "san-wrong2.ogg"
+      ],
+      "word": "Ⲥⲁⲛ"
+    },
+    {
+      "files": [
+        "na-correct.ogg",
+        "na-wrong1.ogg",
+        "na-wrong2.ogg"
+      ],
+      "word": "Ⲛⲁ"
+    }
+  ]
+}
