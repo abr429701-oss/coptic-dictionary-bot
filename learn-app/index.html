@@ -26,73 +26,95 @@
   }
   .coptic { font-family: "CopticWeb", "Noto Sans Coptic", "CSAvaVeni", serif; }
 
-  /* ---- design tokens (2026-11-30): one palette, one spacing/radius/
-     shadow scale, one type scale — every screen draws from these. ---- */
+  /* ---- design tokens (2026-11-30, path redesign): one palette, one
+     spacing/radius/shadow scale, one type scale — every screen draws
+     from these. Vibrant learning-app palette (fresh green primary,
+     sunny yellow for achievements, coral for the quiz, violet for
+     exams) — the token NAMES are kept from the earlier redesign so
+     existing hooks still resolve; only the values changed. ---- */
   :root {
     color-scheme: light dark;
-    --ink: #0e1f1b;
-    --ink-soft: #2c3f39;
-    --muted: #5b6d66;
-    --paper: #f6f4ec;
-    --paper-2: #efe9d8;
+    --ink: #1e2b25;
+    --ink-soft: #33473d;
+    --muted: #5f7a6c;
+    --paper: #f3f8f1;
+    --paper-2: #e7f2e4;
     --card: #ffffff;
-    --card-2: #fbfaf4;
-    --line: #e3dcc7;
-    --line-strong: #cfc5a6;
-    --teal: #0b5750;
-    --teal-deep: #07322d;
-    --teal-ink: #0a3d38;
-    --teal-soft: #dcebe7;
-    --teal-softer: #eef5f2;
-    --gold: #93771c;
-    --gold-deep: #6f5a12;
-    --gold-bright: #e9cb60;
-    --gold-soft: #f7eed2;
-    --danger: #b3261e;
-    --danger-soft: #fbeae8;
-    --danger-line: #f0c9c6;
-    --ok: #1e7a4c;
-    --ok-soft: #e3f2e9;
-    --focus: rgba(11, 87, 80, .45);
-    --paper-fade: rgba(246, 244, 236, 0);
-    --arrow: #b9bfae;
-    --radius: 20px;
-    --radius-sm: 14px;
-    --radius-lg: 26px;
-    --shadow: 0 2px 6px rgba(16, 29, 26, .06), 0 12px 28px rgba(16, 29, 26, .07);
-    --shadow-lg: 0 4px 12px rgba(16, 29, 26, .09), 0 20px 44px rgba(16, 29, 26, .13);
+    --card-2: #f4faf2;
+    --line: #d9e8d5;
+    --line-strong: #bcd8b6;
+    --teal: #22a04c;
+    --teal-deep: #177a38;
+    --teal-ink: #14662c;
+    --teal-soft: #d9f4e0;
+    --teal-softer: #eefaf0;
+    --gold: #a67c00;
+    --gold-deep: #7d5f00;
+    --gold-bright: #ffc531;
+    --gold-soft: #fff3c4;
+    --coral: #ff6b5e;
+    --coral-deep: #d94a3e;
+    --coral-soft: #ffe7e3;
+    --violet: #7c5cff;
+    --violet-deep: #5b3ee0;
+    --violet-soft: #eae6ff;
+    --sky: #1cb0f6;
+    --sky-deep: #0d8fd0;
+    --sky-soft: #ddf2fd;
+    --danger: #d92d20;
+    --danger-soft: #fdecea;
+    --danger-line: #f6c9c4;
+    --ok: #1e9e4d;
+    --ok-soft: #dcf5e2;
+    --focus: rgba(47, 180, 87, .45);
+    --paper-fade: rgba(243, 248, 241, 0);
+    --arrow: #a9bfa9;
+    --radius: 22px;
+    --radius-sm: 16px;
+    --radius-lg: 28px;
+    --shadow: 0 2px 6px rgba(30, 43, 37, .06), 0 10px 24px rgba(30, 43, 37, .07);
+    --shadow-lg: 0 4px 12px rgba(30, 43, 37, .08), 0 18px 40px rgba(30, 43, 37, .12);
     --ease: cubic-bezier(.22, .61, .36, 1);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --ink: #e9f1ed;
-      --ink-soft: #c7d6d0;
-      --muted: #9db3ac;
-      --paper: #0f1714;
-      --paper-2: #16211d;
-      --card: #1a2622;
-      --card-2: #1f2d28;
-      --line: #2b3b35;
-      --line-strong: #3d5048;
-      --teal: #2f9d8f;
-      --teal-deep: #0a3d38;
-      --teal-ink: #0d4a43;
-      --teal-soft: #1d3a34;
-      --teal-softer: #16261f;
-      --gold: #d9b64a;
-      --gold-deep: #e9cb60;
-      --gold-bright: #f0d47e;
-      --gold-soft: #332a12;
+      --ink: #eaf5ec;
+      --ink-soft: #c4d8c8;
+      --muted: #93ad97;
+      --paper: #0d1a12;
+      --paper-2: #122419;
+      --card: #17291e;
+      --card-2: #1c3023;
+      --line: #274434;
+      --line-strong: #3a5c46;
+      --teal: #37b968;
+      --teal-deep: #1d8a3e;
+      --teal-ink: #2f9e57;
+      --teal-soft: #1d3d27;
+      --teal-softer: #142a1a;
+      --gold: #ffd84d;
+      --gold-deep: #ffc531;
+      --gold-bright: #ffd84d;
+      --gold-soft: #3a2f10;
+      --coral: #ff8a7a;
+      --coral-deep: #ff6b5e;
+      --coral-soft: #3d1f1b;
+      --violet: #a58cff;
+      --violet-deep: #8a6dff;
+      --violet-soft: #241b45;
+      --sky: #4cc3ff;
+      --sky-deep: #1cb0f6;
+      --sky-soft: #142c3d;
       --danger: #ff8a80;
       --danger-soft: #3a1d1a;
       --danger-line: #5a2a26;
       --ok: #6fbf8f;
       --ok-soft: #16281f;
-      --focus: rgba(47, 157, 143, .55);
-      --paper-fade: rgba(15, 23, 20, 0);
+      --focus: rgba(76, 217, 122, .55);
+      --paper-fade: rgba(13, 26, 18, 0);
       --arrow: #7e938b;
-      --shadow: 0 2px 6px rgba(0, 0, 0, .35), 0 12px 28px rgba(0, 0, 0, .35);
-      --shadow-lg: 0 4px 12px rgba(0, 0, 0, .4), 0 20px 44px rgba(0, 0, 0, .45);
+      --shadow: 0 2px 6px rgba(0, 0, 0, .35), 0 10px 24px rgba(0, 0, 0, .35);
+      --shadow-lg: 0 4px 12px rgba(0, 0, 0, .4), 0 18px 40px rgba(0, 0, 0, .45);
     }
   }
   * { box-sizing: border-box; }
@@ -115,6 +137,9 @@
      the sticky submit bar). ---- */
   @keyframes viewIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
   @keyframes pop { from { transform: scale(.55); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  /* Path nodes bob gently, each a beat after the previous one
+     (--i is set inline per node). */
+  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
   #view > * { animation: viewIn .38s var(--ease) backwards; }
   #view > *:nth-child(2) { animation-delay: .045s; }
   #view > *:nth-child(3) { animation-delay: .09s; }
@@ -126,9 +151,10 @@
     position: sticky; top: 0; z-index: 20;
     display: flex; align-items: center; gap: 12px;
     padding: calc(12px + env(safe-area-inset-top)) 18px 12px;
-    background: var(--teal-deep); color: #fff;
-    border-bottom: 2px solid var(--gold);
-    box-shadow: 0 2px 14px rgba(7, 50, 45, .28);
+    background: linear-gradient(135deg, var(--teal-deep), var(--teal));
+    color: #fff;
+    border-bottom: 3px solid var(--gold-bright);
+    box-shadow: 0 2px 14px rgba(20, 102, 44, .28);
   }
   #backBtn {
     flex: 0 0 auto; width: 38px; height: 38px; border-radius: 50%;
@@ -152,28 +178,47 @@
   .hero {
     margin: 20px 0 8px; padding: 30px 24px 24px; border-radius: var(--radius-lg);
     background:
-      radial-gradient(120% 90% at 85% 0%, rgba(233, 203, 96, .22), transparent 55%),
-      linear-gradient(150deg, #0a3d38, var(--teal) 55%, #12837a);
+      radial-gradient(120% 90% at 85% 0%, rgba(255, 197, 49, .38), transparent 55%),
+      linear-gradient(150deg, var(--teal-ink), var(--teal) 55%, #3ecf6b);
     color: #fff; box-shadow: var(--shadow-lg);
-    border: 1px solid rgba(230, 198, 92, .55);
-    outline: 1px solid rgba(230, 198, 92, .25); outline-offset: 5px;
+    border: 1px solid rgba(255, 213, 74, .55);
+    border-bottom: 5px solid var(--teal-deep);
   }
   .heroMark { font-size: 42px; font-weight: 700; color: var(--gold-bright); line-height: 1.15; letter-spacing: .03em; text-shadow: 0 2px 14px rgba(0, 0, 0, .28); }
   .hero h1 { margin: 8px 0 4px; font-size: 30px; line-height: 1.35; }
-  .hero p { margin: 0; font-size: 14px; line-height: 1.9; color: #d5e9e6; }
+  .hero p { margin: 0; font-size: 14px; line-height: 1.9; color: #d9f4de; }
   .heroStats { display: flex; margin-top: 20px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, .22); }
   .heroStats > div { flex: 1; text-align: center; }
   .heroStats > div + div { border-inline-start: 1px solid rgba(255, 255, 255, .22); }
   .heroStats b { display: block; font-size: 22px; line-height: 1.2; }
-  .heroStats span { font-size: 12px; color: #cfe4e1; }
+  .heroStats span { font-size: 12px; color: #d5f2dc; }
 
-  /* ---- level sections + lesson cards ---- */
-  .levelHead { margin: 30px 2px 14px; }
-  .levelHead h2 { margin: 0; font-size: 20px; }
-  .levelHead h2::after { content: ""; display: block; width: 34px; height: 3px; background: var(--gold); border-radius: 2px; margin-top: 6px; }
+  /* ---- level path (2026-11-30): a Duolingo-style winding trail.
+     Lessons are round nodes along a dashed trail, alternating left
+     and right (pos-0..pos-4 cycle, translate is separate from
+     transform so the press scale still works); the final exam is a
+     big gold trophy node at the end. No completion/lock
+     states are drawn: the app has no per-lesson completion data on
+     the client, so every node is plain and tappable, exactly like
+     the old list. ---- */
+  .levelHead { margin: 26px 2px 6px; }
+  .levelHead .worldBanner {
+    background: linear-gradient(135deg, var(--teal), var(--teal-deep));
+    border-radius: var(--radius-lg); padding: 20px 22px; color: #fff;
+    box-shadow: var(--shadow-lg); border-bottom: 5px solid var(--teal-ink);
+  }
+  .levelHead h2 { margin: 0; font-size: 22px; }
+  .levelHead h2::after { content: ""; display: block; width: 34px; height: 3px; background: var(--gold-bright); border-radius: 2px; margin-top: 6px; }
   .levelHead .countPill {
-    display: inline-block; margin-top: 8px; font-size: 12px; font-weight: 700; color: var(--teal);
-    background: var(--teal-soft); border-radius: 999px; padding: 3px 12px;
+    display: inline-block; margin-top: 10px; font-size: 12px; font-weight: 800; color: var(--teal-deep);
+    background: #fff; border-radius: 999px; padding: 4px 12px;
+  }
+  .levelHead.lvl2 .worldBanner { background: linear-gradient(135deg, var(--violet), var(--violet-deep)); border-bottom-color: #4526c4; }
+  .levelHead.lvl2 .countPill { color: var(--violet-deep); }
+  .levelPath { position: relative; padding: 18px 0 8px; display: flex; flex-direction: column; align-items: center; }
+  .levelPath::before {
+    content: ""; position: absolute; top: 10px; bottom: 10px; left: 50%; width: 0;
+    border-left: 4px dashed var(--line-strong); transform: translateX(-50%);
   }
   .lessonCard {
     display: flex; align-items: stretch; gap: 0; width: 100%; text-align: right; overflow: hidden;
@@ -182,12 +227,52 @@
     transition: transform .2s var(--ease), box-shadow .2s var(--ease), border-color .2s ease;
   }
   .lessonCard:active { transform: scale(.985); box-shadow: var(--shadow-lg); }
+  .lessonCard.pathNode {
+    position: relative; z-index: 1; flex-direction: column; align-items: center;
+    width: 100%; max-width: 330px; overflow: visible;
+    background: none; border: 0; border-radius: 0; box-shadow: none;
+    padding: 0; margin: 0 0 26px; text-align: center;
+    animation: viewIn .4s var(--ease) backwards;
+    animation-delay: calc(var(--i, 0) * .06s);
+  }
+  .pathNode.pos-1 { translate: 52px 0; }
+  .pathNode.pos-2 { translate: -52px 0; }
+  .pathNode.pos-3 { translate: 26px 0; }
+  .pathNode.pos-4 { translate: -26px 0; }
+  @media (max-width: 420px) {
+    .pathNode.pos-1 { translate: 34px 0; }
+    .pathNode.pos-2 { translate: -34px 0; }
+    .pathNode.pos-3 { translate: 17px 0; }
+    .pathNode.pos-4 { translate: -17px 0; }
+  }
+  .lessonCard.pathNode .lessonThumb {
+    flex: 0 0 auto; width: 78px; height: 78px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 30px; font-weight: 800; color: #fff;
+    background: linear-gradient(160deg, #3ecf6b, var(--teal));
+    border: 3px solid #fff;
+    box-shadow: 0 5px 0 var(--teal-deep), 0 10px 20px rgba(30, 43, 37, .18);
+    animation: bob 3s ease-in-out infinite;
+    animation-delay: calc(var(--i, 0) * .12s);
+  }
+  .lessonCard.pathNode.lvl2 .lessonThumb {
+    background: linear-gradient(160deg, #9d86ff, var(--violet));
+    box-shadow: 0 5px 0 var(--violet-deep), 0 10px 20px rgba(30, 43, 37, .18);
+  }
+  .lessonCard.pathNode .lessonBody {
+    flex: 0 0 auto; width: 100%; background: var(--card);
+    border: 1px solid var(--line); border-radius: 16px;
+    padding: 10px 14px; margin-top: 12px; box-shadow: var(--shadow);
+    text-align: center;
+  }
+  .lessonCard.pathNode .lessonChips { justify-content: center; }
+  .lessonCard.pathNode .lessonArrow { display: none; }
   .lessonThumb {
     flex: 0 0 72px; display: flex; align-items: center; justify-content: center;
     font-size: 26px; font-weight: 800; color: #fff;
-    background: linear-gradient(160deg, var(--teal), #12837a);
+    background: linear-gradient(160deg, #3ecf6b, var(--teal));
   }
-  .lessonCard.lvl2 .lessonThumb { background: linear-gradient(160deg, #8a6d1f, var(--gold)); }
+  .lessonCard.lvl2 .lessonThumb { background: linear-gradient(160deg, #9d86ff, var(--violet)); }
   .lessonBody { flex: 1; min-width: 0; padding: 15px 16px; }
   .lessonTitle { display: block; font-size: 16px; font-weight: 700; line-height: 1.6; }
   .lessonChips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
@@ -196,20 +281,48 @@
     background: var(--paper); border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px;
   }
   .lessonArrow { flex: 0 0 auto; align-self: center; font-size: 26px; color: var(--arrow); line-height: 1; padding-inline-end: 14px; }
+  /* Final-exam trophy node at the end of the path: the button keeps
+     its finalExamBtn class + data-final wiring; only its shape
+     changes (big gold bubble + label). */
+  .finalExamBtn.pathNodeFinal {
+    position: relative; z-index: 1; width: 100%; max-width: 330px;
+    display: flex; flex-direction: column; align-items: center;
+    background: none; border: 0; border-radius: 0; box-shadow: none;
+    padding: 0; margin: 6px 0 10px; cursor: pointer; text-align: center;
+    animation: viewIn .4s var(--ease) backwards;
+    animation-delay: calc(var(--i, 0) * .06s);
+  }
+  .finalExamBtn.pathNodeFinal .finalBubble {
+    width: 92px; height: 92px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 44px; line-height: 1;
+    background: linear-gradient(160deg, #ffe066, var(--gold-bright));
+    border: 3px solid #fff;
+    box-shadow: 0 6px 0 #c79a12, var(--shadow-lg);
+    animation: bob 3s ease-in-out infinite;
+    animation-delay: calc(var(--i, 0) * .12s);
+  }
+  .finalExamBtn.pathNodeFinal .finalLabel {
+    margin-top: 12px; background: var(--card); border: 1px solid var(--line);
+    border-radius: 16px; padding: 10px 16px;
+    font-size: 16px; font-weight: 800; color: var(--ink); box-shadow: var(--shadow);
+  }
 
   /* ---- level cards on the home screen (2026-11-13): both levels sit on
-     the home screen as two big cards, so the student taps a level instead
-     of scrolling past all 17 level-1 lessons to reach level 2 ---- */
+     the home screen as two big chunky "world" cards, so the student
+     taps a level instead of scrolling past all 17 level-1 lessons to
+     reach level 2. Level 1 is green, level 2 is violet. ---- */
   .levelCard {
     display: flex; align-items: stretch; gap: 0; width: 100%; text-align: right; overflow: hidden;
     background: linear-gradient(150deg, var(--teal-deep), var(--teal));
-    border: 1px solid rgba(230, 198, 92, .55);
-    border-radius: var(--radius); padding: 0; margin: 0 0 14px; cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, .25);
+    border-bottom: 5px solid var(--teal-ink);
+    border-radius: 24px; padding: 0; margin: 0 0 16px; cursor: pointer;
     box-shadow: var(--shadow-lg); color: #fff;
     transition: transform .2s var(--ease), box-shadow .2s var(--ease), border-color .2s ease;
   }
-  .levelCard:active { transform: scale(.985); box-shadow: var(--shadow-lg); }
-  .levelCard.lvl2 { background: linear-gradient(150deg, #6b5316, #a5822a); }
+  .levelCard:active { transform: translateY(3px); border-bottom-width: 2px; box-shadow: var(--shadow); }
+  .levelCard.lvl2 { background: linear-gradient(150deg, var(--violet-deep), var(--violet)); border-bottom-color: #4526c4; }
   .levelCardNum {
     flex: 0 0 72px; display: flex; align-items: center; justify-content: center;
     font-size: 30px; font-weight: 800; color: var(--gold-bright);
@@ -217,7 +330,8 @@
   }
   .levelCardBody { flex: 1; min-width: 0; padding: 18px 16px; }
   .levelCardTitle { display: block; font-size: 19px; font-weight: 800; line-height: 1.5; }
-  .levelCardSub { display: block; font-size: 13px; color: #d5e9e6; margin-top: 4px; }
+  .levelCardSub { display: block; font-size: 13px; color: #d5f2dc; margin-top: 4px; }
+  .levelCard.lvl2 .levelCardSub { color: #e6e2ff; }
   .levelCardArrow { flex: 0 0 auto; align-self: center; font-size: 26px; color: var(--gold-bright); line-height: 1; padding-inline-end: 14px; }
 
   /* ---- lesson view ---- */
@@ -245,27 +359,31 @@
 
   /* ---- exam CTA in a lesson ---- */
   .examCta {
-    background: linear-gradient(150deg, var(--teal-deep), var(--teal));
-    border: 1px solid rgba(230, 198, 92, .5);
+    background: linear-gradient(150deg, var(--violet-deep), var(--violet));
+    border: 1px solid rgba(255, 255, 255, .25);
+    border-bottom: 5px solid #4526c4;
     border-radius: 22px; padding: 22px; color: #fff; box-shadow: var(--shadow-lg);
   }
   .examCtaTitle { font-size: 18px; font-weight: 700; }
-  .examCta .muted { color: #cfe4e1; }
+  .examCta .muted { color: #e6e2ff; }
   .lockChip {
     display: inline-block; font-size: 12px; font-weight: 700; color: var(--gold-bright);
-    background: rgba(230, 198, 92, .14); border: 1px solid rgba(230, 198, 92, .4);
+    background: rgba(255, 197, 49, .14); border: 1px solid rgba(255, 197, 49, .4);
     border-radius: 999px; padding: 3px 12px; margin-bottom: 10px;
   }
-  .examCta .examBtn { margin-top: 16px; background: linear-gradient(135deg, #f4d97a, var(--gold-bright)); color: var(--teal-deep); }
+  .examCta .examBtn { margin-top: 16px; background: linear-gradient(135deg, #ffe066, var(--gold-bright)); color: var(--teal-deep); box-shadow: 0 4px 0 #c79a12; }
+  .examCta .examBtn:active { box-shadow: 0 1px 0 #c79a12; }
 
+  /* Chunky learning-app buttons: a thick bottom edge that sinks on
+     press, like the path nodes. */
   .examBtn {
     display: block; text-align: center; text-decoration: none; font-size: 16px; font-weight: 800;
-    background: linear-gradient(135deg, var(--teal), #12837a); color: #fff;
-    border-radius: var(--radius-sm); padding: 15px; margin: 8px 0; border: 0; width: 100%; cursor: pointer;
-    box-shadow: 0 6px 18px rgba(12, 90, 82, .30);
+    background: linear-gradient(135deg, #3ecf6b, var(--teal)); color: #fff;
+    border-radius: 16px; padding: 15px; margin: 8px 0; border: 0; width: 100%; cursor: pointer;
+    box-shadow: 0 4px 0 var(--teal-deep);
     transition: transform .18s var(--ease), box-shadow .18s var(--ease), filter .18s ease, opacity .18s ease;
   }
-  .examBtn:active { transform: scale(.98); }
+  .examBtn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--teal-deep); }
   .examBtn:disabled { opacity: .45; box-shadow: none; }
 
   /* ---- final exam (2026-11-30): the Android app's 3-step wizard —
@@ -275,12 +393,12 @@
      student's code is entered, so the button itself is neutral. ---- */
   .finalExamBtn {
     display: block; text-align: center; font-size: 16px; font-weight: 800;
-    background: linear-gradient(135deg, #f4d97a, var(--gold-bright)); color: var(--teal-deep);
-    border-radius: var(--radius-sm); padding: 16px; margin: 14px 0 8px; border: 0; width: 100%; cursor: pointer;
-    box-shadow: 0 6px 18px rgba(180, 140, 20, .35);
+    background: linear-gradient(135deg, #ffe066, var(--gold-bright)); color: var(--teal-deep);
+    border-radius: 16px; padding: 16px; margin: 14px 0 8px; border: 0; width: 100%; cursor: pointer;
+    box-shadow: 0 4px 0 #c79a12;
     transition: transform .18s var(--ease), box-shadow .18s var(--ease), filter .18s ease;
   }
-  .finalExamBtn:active { transform: scale(.98); }
+  .finalExamBtn:active { transform: translateY(3px); box-shadow: 0 1px 0 #c79a12; }
   .stepPill {
     display: inline-block; font-size: 13px; font-weight: 700; color: var(--teal-deep);
     background: rgba(230, 198, 92, .18); border: 1px solid rgba(230, 198, 92, .45);
@@ -298,39 +416,41 @@
 
   /* ---- oral quiz in a lesson (2026-11-30): same quiz as the bots —
      one voice per word, pick 1/2/3, record the word, grade per word.
-     The word itself renders in the Coptic font. ---- */
+     The word itself renders in the Coptic font. Quiz accents are
+     coral (picks) and violet (the word card). ---- */
   .quizWord {
-    font-size: 34px; font-weight: 800; text-align: center; color: var(--teal-deep);
-    background: var(--teal-soft); border-radius: var(--radius-sm); padding: 10px; margin: 10px 0;
+    font-size: 34px; font-weight: 800; text-align: center; color: var(--violet-deep);
+    background: var(--violet-soft); border-radius: var(--radius-sm); padding: 10px; margin: 10px 0;
+    border-bottom: 4px solid var(--violet);
   }
   .quizPick { display: flex; gap: 10px; margin: 12px 0; }
   .quizPick button {
-    flex: 1; font-size: 26px; font-weight: 800; color: var(--teal-deep);
-    background: var(--card); border: 2px solid var(--teal); border-radius: var(--radius-sm);
-    padding: 12px 0; cursor: pointer; box-shadow: var(--shadow);
+    flex: 1; font-size: 26px; font-weight: 800; color: var(--coral-deep);
+    background: var(--card); border: 2px solid var(--coral); border-radius: 16px;
+    padding: 12px 0; cursor: pointer; box-shadow: 0 4px 0 var(--coral-deep);
     transition: transform .18s var(--ease), background .18s ease, color .18s ease, box-shadow .18s ease;
   }
-  .quizPick button:active { transform: scale(.96); }
-  .quizPick button:disabled { opacity: .45; }
-  .quizPick button.picked { background: var(--teal); color: #fff; transform: scale(1.03); box-shadow: var(--shadow-lg); }
+  .quizPick button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--coral-deep); }
+  .quizPick button:disabled { opacity: .45; box-shadow: none; }
+  .quizPick button.picked { background: var(--coral); color: #fff; transform: translateY(3px); box-shadow: 0 1px 0 var(--coral-deep); }
   .quizFeedback { white-space: pre-line; font-size: 15px; margin: 10px 0; }
   .quizScore { font-size: 14px; font-weight: 700; color: var(--teal); margin: 8px 0; }
 
   .getCodeBtn {
     display: block; width: 100%; text-align: center; font-size: 15px; font-weight: 700;
-    background: var(--card); color: var(--teal); border: 1.5px solid var(--teal);
-    border-radius: var(--radius-sm); padding: 13px; margin: 16px 0 0; cursor: pointer;
-    box-shadow: var(--shadow);
+    background: var(--card); color: var(--teal-deep); border: 1.5px solid var(--teal);
+    border-radius: 16px; padding: 13px; margin: 16px 0 0; cursor: pointer;
+    box-shadow: 0 4px 0 var(--teal-deep);
     transition: transform .18s var(--ease), box-shadow .18s var(--ease), background .18s ease;
   }
-  .getCodeBtn:active { transform: scale(.98); }
+  .getCodeBtn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--teal-deep); }
   .fsBtn {
     display: block; width: 100%; margin-top: 10px; padding: 11px; font-size: 15px; font-weight: 700;
-    background: var(--teal-soft); color: var(--teal); border: 1.5px solid var(--teal);
-    border-radius: 12px; cursor: pointer;
-    transition: transform .18s var(--ease), background .18s ease;
+    background: var(--teal-soft); color: var(--teal-deep); border: 1.5px solid var(--teal);
+    border-radius: 12px; cursor: pointer; box-shadow: 0 4px 0 var(--teal-deep);
+    transition: transform .18s var(--ease), background .18s ease, box-shadow .18s ease;
   }
-  .fsBtn:active { transform: scale(.98); }
+  .fsBtn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--teal-deep); }
   /* Cinema mode — the definitive fullscreen (2026-11-13). The browser
      fullscreen API does not work inside Telegram's webview at all, so
      fullscreen here is a fixed overlay that fills the whole webview:
@@ -383,7 +503,7 @@
   .gateCard {
     background: var(--card); border: 1px solid var(--line); border-radius: 24px;
     padding: 32px 22px; margin: 24px 0; box-shadow: var(--shadow-lg); text-align: center;
-    border-top: 3px solid var(--gold);
+    border-top: 4px solid var(--gold-bright);
   }
   .gateIcon {
     width: 74px; height: 74px; margin: 0 auto; border-radius: 50%;
@@ -420,7 +540,7 @@
   .qNum {
     flex: 0 0 auto; width: 31px; height: 31px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
-    font-size: 14px; font-weight: 800; color: var(--gold); background: var(--gold-soft);
+    font-size: 14px; font-weight: 800; color: var(--violet-deep); background: var(--violet-soft);
   }
   .qTitle { flex: 1; font-size: 15px; font-weight: 600; line-height: 1.8; }
   .qTitle .req { color: var(--danger); }
@@ -467,7 +587,9 @@
 
   /* ---- hover lift, only where a pointer exists (phones never see it) ---- */
   @media (hover: hover) {
-    .lessonCard:hover, .levelCard:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); border-color: var(--line-strong); }
+    .levelCard:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); border-color: rgba(255, 255, 255, .4); }
+    .lessonCard.pathNode:hover .lessonBody { border-color: var(--line-strong); box-shadow: var(--shadow-lg); }
+    .finalExamBtn.pathNodeFinal:hover .finalLabel { border-color: var(--line-strong); box-shadow: var(--shadow-lg); }
     .examBtn:hover, .finalExamBtn:hover { filter: brightness(1.07); }
     .getCodeBtn:hover, .fsBtn:hover { background: var(--teal-softer); }
     .opt:hover { border-color: var(--teal); }
@@ -715,24 +837,33 @@
     titleEl.textContent = level.title;
     backBtn.style.display = "";
     if (tg && tg.BackButton) { try { tg.BackButton.show(); } catch (e) {} }
-    var html = "<div class='levelHead'><h2>" + esc(level.title) + "</h2>" +
-      "<span class='countPill'>" + level.lessons.length + " دروس</span></div>";
+    // The level as a winding learning path (2026-11-30): lessons are
+    // round nodes along a dashed trail, alternating left and right
+    // (pos-0..pos-4 cycle), with the final exam as a big gold trophy
+    // node at the end. No completion/lock states are drawn —
+    // the app has no per-lesson completion data on the client, so
+    // every node is plain and tappable, exactly like the old list.
+    var html = "<div class='levelHead lvl" + (li + 1) + "'><div class='worldBanner'><h2>" + esc(level.title) + "</h2>" +
+      "<span class='countPill'>" + level.lessons.length + " دروس</span></div></div>" +
+      "<div class='levelPath'>";
     level.lessons.forEach(function (lesson, i) {
-      html += "<button class='lessonCard lvl" + (li + 1) + "' type='button' data-lesson='" + esc(lesson.id) + "'>" +
+      html += "<button class='lessonCard pathNode pos-" + (i % 5) + " lvl" + (li + 1) + "' type='button' data-lesson='" + esc(lesson.id) + "' style='--i:" + i + "'>" +
         "<span class='lessonThumb'>" + (i + 1) + "</span>" +
         "<span class='lessonBody'><span class='lessonTitle'>" + esc(lesson.title) + "</span>" +
         "<span class='lessonChips'>" + lessonChips(lesson) + "</span></span>" +
         "<span class='lessonArrow'>‹</span></button>";
     });
     // The final exam, Android's gold button after the last lesson (the
-    // bots' exact wording). Its state — locked until every lesson exam
-    // of the level is done, done after solving — is only known once the
-    // student's code is entered, so the tap opens a code prompt first
-    // and the gate is checked there, server-side.
+    // bots' exact wording) — here the trophy node at the end of the
+    // path. Its state — locked until every lesson exam of the level
+    // is done, done after solving — is only known once the student's
+    // code is entered, so the tap opens a code prompt first and the
+    // gate is checked there, server-side.
     var fin = ExamSubmit.FINAL_EXAMS[String(li + 1)];
     if (fin) {
-      html += "<button class='finalExamBtn' type='button' data-final='" + (li + 1) + "'>🏆 " + esc(fin.title) + "</button>";
+      html += "<button class='finalExamBtn pathNodeFinal' type='button' data-final='" + (li + 1) + "' style='--i:" + level.lessons.length + "'><span class='finalBubble'>🏆</span><span class='finalLabel'>" + esc(fin.title) + "</span></button>";
     }
+    html += "</div>";
     view.innerHTML = html;
     view.querySelectorAll("[data-lesson]").forEach(function (btn) {
       btn.addEventListener("click", function () { showLesson(btn.getAttribute("data-lesson")); });

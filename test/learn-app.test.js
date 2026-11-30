@@ -266,6 +266,37 @@ test("learn-app: redesign (2026-11-30) — Coptic typeface, design tokens, dark 
   assert.ok(fontBytes.length > 2000 && fontBytes.length < 100000, `subsetted font is small (${fontBytes.length} bytes)`);
 });
 
+test("learn-app: path redesign (2026-11-30) — Duolingo-style winding level path", () => {
+  // The user rejected the teal/gold polish and picked direction 1: a
+  // modern learning-app look. The level view is a winding path: round
+  // nodes along a dashed trail, alternating left/right, with the
+  // final exam as a big gold trophy node at the end. The palette is
+  // a fresh green primary + sunny yellow + coral (quiz) + violet
+  // (exams), kept in both themes, with the chunky press effect on
+  // buttons. No completion/lock/streak states are drawn anywhere:
+  // the app has no per-lesson completion data on the client, so every
+  // node is plain and tappable, exactly like the old list.
+  assert.ok(appHtml.includes("levelPath"), "the level view renders a path container");
+  assert.ok(appHtml.includes("pathNode"), "lessons render as path nodes");
+  assert.ok(appHtml.includes("pos-"), "nodes alternate left/right along the trail");
+  assert.ok(appHtml.includes("lessonCard pathNode"), "nodes keep the lessonCard class + data-lesson wiring");
+  assert.ok(appHtml.includes("data-lesson"), "nodes are wired by lesson id");
+  assert.ok(appHtml.includes("levelHead"), "the level view keeps its world banner header");
+  assert.ok(appHtml.includes("worldBanner"), "the world banner carries the level title + count");
+  assert.ok(appHtml.includes("pathNodeFinal"), "the final exam is the trophy node at the end of the path");
+  assert.ok(appHtml.includes("finalBubble"), "the trophy node is a big gold bubble");
+  assert.ok(appHtml.includes("finalLabel"), "the trophy node carries the full final-exam title");
+  assert.ok(appHtml.includes("data-final"), "the trophy node keeps the final-exam wiring");
+  assert.ok(appHtml.includes("finalExamBtn"), "the trophy node keeps the finalExamBtn class");
+  assert.ok(appHtml.includes("--coral"), "coral accent token (quiz)");
+  assert.ok(appHtml.includes("--violet"), "violet accent token (exams)");
+  assert.ok(appHtml.includes("--sky"), "sky accent token");
+  assert.ok(appHtml.includes("@keyframes bob"), "path nodes bob gently");
+  assert.ok(appHtml.includes("0 4px 0 var(--teal-deep)"), "chunky 3D press effect on the primary buttons");
+  assert.ok(!appHtml.includes("streak"), "no faked streak state");
+  assert.ok(!appHtml.includes("lockedNode") && !appHtml.includes("completedNode"), "no faked lock/completion states on nodes");
+});
+
 test("learn-app: media allow-list covers every lesson photo/video and exam image", () => {
   const mediaJson = JSON.parse(readFileSync(resolve(testRoot, "src", "lesson-media.json"), "utf8"));
   const ids = new Set(mediaJson.ids);
