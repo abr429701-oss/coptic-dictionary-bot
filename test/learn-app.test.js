@@ -77,6 +77,21 @@ test("learn-app: index.html loads the data and plays video natively", () => {
   assert.ok(appHtml.includes("الامتحان الإلكتروني"), "exam button label");
 });
 
+test("learn-app: oral quiz entry in lessons with a ورقة شفوي (same quiz as the bots)", () => {
+  // 2026-11-30: lessons with an oral-paper photo (L1_03–L1_17) show a
+  // «🗣 ابدأ اختبار الشفوي» button under the photo; other lessons have
+  // no quiz entry at all.
+  assert.ok(appHtml.includes("data-quiz"), "quiz button is wired in the lesson view");
+  assert.ok(appHtml.includes("🗣 ابدأ اختبار الشفوي"), "quiz button label");
+  assert.ok(appHtml.includes("showOralQuiz"), "quiz screen function");
+  assert.ok(appHtml.includes("/quiz-app?code="), "lesson fetch goes through the code-authenticated route");
+  assert.ok(appHtml.includes("/quiz-app-answer"), "pick verdict comes from the Worker (correctSlot never reaches the app)");
+  assert.ok(appHtml.includes("/quiz-app-record"), "solved words are submitted to the Worker");
+  assert.ok(appHtml.includes("MediaRecorder"), "recording uses the browser MediaRecorder");
+  assert.ok(appHtml.includes("NEVER uploaded"), "the recording bytes are never uploaded (duration + size only)");
+  assert.ok(appHtml.includes("oralQuizCode"), "the code is kept in memory for the quiz session");
+});
+
 test("learn-app: home shows both levels as cards, lessons open per level", () => {
   // Home (2026-11-13): the two levels sit on the home screen as big cards
   // (one tap to a level's lessons) instead of both full lesson lists

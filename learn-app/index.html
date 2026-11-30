@@ -171,6 +171,24 @@
   .examBtn:active { transform: scale(.98); }
   .examBtn:disabled { opacity: .45; box-shadow: none; }
 
+  /* ---- oral quiz in a lesson (2026-11-30): same quiz as the bots —
+     one voice per word, pick 1/2/3, record the word, grade per word ---- */
+  .quizWord {
+    font-size: 34px; font-weight: 800; text-align: center; color: var(--teal-deep);
+    background: var(--teal-soft); border-radius: 14px; padding: 10px; margin: 10px 0;
+  }
+  .quizPick { display: flex; gap: 10px; margin: 12px 0; }
+  .quizPick button {
+    flex: 1; font-size: 26px; font-weight: 800; color: var(--teal-deep);
+    background: var(--card); border: 2px solid var(--teal); border-radius: 14px;
+    padding: 12px 0; cursor: pointer; box-shadow: var(--shadow);
+  }
+  .quizPick button:active { transform: scale(.96); }
+  .quizPick button:disabled { opacity: .45; }
+  .quizPick button.picked { background: var(--teal); color: #fff; }
+  .quizFeedback { white-space: pre-line; font-size: 15px; margin: 10px 0; }
+  .quizScore { font-size: 14px; font-weight: 700; color: var(--teal); margin: 8px 0; }
+
   .getCodeBtn {
     display: block; width: 100%; text-align: center; font-size: 15px; font-weight: 700;
     background: var(--card); color: var(--teal); border: 1.5px solid var(--teal);
@@ -337,6 +355,25 @@
   var codeNamesCache = null;
   var lastGate = null; // {form, codeQ, lessonId} — to return to the gate from get-code
   var getCodeFrom = "home"; // "home" or "gate"
+
+  // Oral quiz (2026-11-30): same quiz as the bots, in the app. The code
+  // is verified once per session (via /checkcode) and kept only in
+  // memory — never stored. The audio bytes of the student's own
+  // recording are never uploaded anywhere: only its duration + size go
+  // to the Worker for validation, exactly like the bots.
+  var oralQuizLesson = null; // lesson id the open quiz belongs to (for Back)
+  var oralQuizCode = null; // verified student code (session only)
+  var oralQuizName = null;
+  var oralQuizData = null; // {lesson, progress} from GET /quiz-app
+  var oralQuizWord = 0; // current word index
+  var oralQuizMarks = []; // marks solved so far (from the shared progress)
+  var oralQuizChosen = null; // 0|1|2 — the pick for the current word
+  var oralQuizAudio = null; // Audio element for the current word's voice
+  var oralRecorder = null; // MediaRecorder in progress, or null
+  var oralRecordStream = null; // microphone stream, stopped on leave
+  var oralRecordStart = 0; // Date.now() at record start
+  var oralRecordChunks = [];
+  var oralRecordMime = "";
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -543,8 +580,15 @@
         "<button class='fsBtn' type='button' data-fs>⛶ ملء الشاشة</button></div>";
     }
     if (item.kind === "photo") {
-      return "<div class='item'><div class='lbl'>" + num + esc(item.label || "صورة") + "</div>" +
+      var photoHtml = "<div class='item'><div class='lbl'>" + num + esc(item.label || "صورة") + "</div>" +
         "<img class='photo' loading='lazy' src='" + esc(driveImg(item.driveId)) + "' alt=''></div>";
+      if (item.key === "oral") {
+        // The oral quiz (2026-11-30): same quiz as the bots — the paper
+        // photo is already above; this button starts the quiz itself.
+        photoHtml += "<div class='item'><button class='examBtn' type='button' data-quiz>🗣 ابدأ اختبار الشفوي</button>" +
+          "<div class='muted'>اسمع النطق، اختار الرقم الصح، وسجّل صوتك — ودرجتك بتتسجل فورًا.</div></div>";
+      }
+      return photoHtml;
     }
     if (item.kind === "text") {
       return "<div class='item exercise'><div class='lbl'>" + num + "التدريب</div><div>" + esc(item.text) + "</div></div>";
@@ -652,6 +696,7 @@
     examCode = null;
     examCodeEntryId = null;
     examQuestions = null;
+    oralQuizLesson = null;
     titleEl.textContent = lesson.title;
     backBtn.style.display = "";
     if (tg && tg.BackButton) { try { tg.BackButton.show(); } catch (e) {} }
@@ -660,6 +705,9 @@
       lesson.items.map(function (item, i) { return renderItem(item, i); }).join("");
     view.querySelectorAll("[data-exam]").forEach(function (btn) {
       btn.addEventListener("click", function () { openExam(btn.getAttribute("data-exam"), id); });
+    });
+    view.querySelectorAll("[data-quiz]").forEach(function (btn) {
+      btn.addEventListener("click", function () { showOralQuiz(id); });
     });
     view.querySelectorAll("video").forEach(function (v) {
       // The lesson video opens fullscreen automatically: cinema mode is a
@@ -680,6 +728,235 @@
     window.scrollTo(0, 0);
   }
 
+  // Oral quiz (2026-11-30): the same quiz as the bots, inside the app.
+  // Flow per word — play the single voice (his recording, 3
+  // pronunciations) → pick 1/2/3 → record the word → next word. The
+  // Worker grades the pick and the recording server-side (correctSlot
+  // never reaches the app) and saves the shared progress by code, so a
+  // word solved here continues at the next word on the bots and vice
+  // versa; finishing here blocks re-takes everywhere (one attempt per
+  // lesson, no admin exemption in the app).
+  function stopOralRecording() {
+    if (oralRecorder) { try { oralRecorder.stop(); } catch (e) {} oralRecorder = null; }
+    if (oralRecordStream) { oralRecordStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); oralRecordStream = null; }
+  }
+
+  function showOralQuiz(lessonId) {
+    var found = findLesson(lessonId);
+    oralQuizLesson = lessonId;
+    current = "oralquiz";
+    titleEl.textContent = found ? found.lesson.title : "اختبار الشفوي";
+    backBtn.style.display = "";
+    if (tg && tg.BackButton) { try { tg.BackButton.show(); } catch (e) {} }
+    if (oralQuizCode) { loadOralQuiz(lessonId); return; }
+    // The code gate: same shape as the exam gate — the code must be a
+    // real student code (/checkcode returns its name), otherwise the
+    // quiz never opens.
+    view.innerHTML = "<div class='gateCard'><div class='gateIcon'>🎙</div>" +
+      "<h2>اختبار الشفوي</h2>" +
+      "<p class='muted'>أدخل الرقم الكودي عشان الاختبار يتفتح — نفس الرقم الكودي بتاعك.</p>" +
+      "<input class='qText' id='oqCode' type='text' autocomplete='off' inputmode='numeric' placeholder='الرقم الكودي'>" +
+      "<div class='qErr' id='oqErr'></div>" +
+      "<button class='examBtn' type='button' id='oqGo'>ابدأ الاختبار ←</button></div>";
+    var input = document.getElementById("oqCode");
+    var errEl = document.getElementById("oqErr");
+    document.getElementById("oqGo").addEventListener("click", function () {
+      var code = input.value.trim();
+      if (!/^\d{6,10}$/.test(code)) { errEl.textContent = "اكتب الرقم الكودي الصح."; errEl.style.display = "block"; return; }
+      errEl.style.display = "none";
+      fetch("/checkcode?code=" + encodeURIComponent(code))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d || !d.ok || !d.name) { errEl.textContent = "الرقم الكودي غير صحيح."; errEl.style.display = "block"; return; }
+          oralQuizCode = code;
+          oralQuizName = d.name;
+          loadOralQuiz(lessonId);
+        })
+        .catch(function () { errEl.textContent = "تعذّر التحقق دلوقتي — جرّب تاني."; errEl.style.display = "block"; });
+    });
+    window.scrollTo(0, 0);
+  }
+
+  function loadOralQuiz(lessonId) {
+    view.innerHTML = "<div class='gateCard'><div class='loader'><span></span><span></span><span></span></div><p class='muted'>جارٍ تحميل الاختبار…</p></div>";
+    fetch("/quiz-app?code=" + encodeURIComponent(oralQuizCode) + "&lesson=" + encodeURIComponent(lessonId))
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data) throw new Error("bad response");
+        if (data.error === "already-done") {
+          view.innerHTML = "<div class='gateCard'><div class='gateIcon'>✅</div><h2>اختبار الشفوي</h2>" +
+            "<p style='white-space:pre-line'>" + esc(data.text || "") + "</p>" +
+            "<button class='examBtn' type='button' id='oqBack'>رجوع للدرس</button></div>";
+          document.getElementById("oqBack").addEventListener("click", function () { showLesson(lessonId); });
+          return;
+        }
+        if (!data.ok || !data.lesson || !(data.lesson.words || []).length) {
+          view.innerHTML = "<div class='gateCard'><div class='gateIcon'>🎙</div><h2>اختبار الشفوي</h2>" +
+            "<p>🎙 اختبار الشفوي لسه مفيهوش كلمات في الدرس ده.</p>" +
+            "<button class='examBtn' type='button' id='oqBack'>رجوع للدرس</button></div>";
+          document.getElementById("oqBack").addEventListener("click", function () { showLesson(lessonId); });
+          return;
+        }
+        oralQuizData = data;
+        oralQuizWord = (data.progress && data.progress.wordIndex) || 0;
+        oralQuizMarks = (data.progress && data.progress.marks) || [];
+        showOralWord();
+      })
+      .catch(function () {
+        view.innerHTML = "<div class='gateCard'><div class='gateIcon'>🎙</div><h2>اختبار الشفوي</h2>" +
+          "<p>⚠️ الاختبار الشفوي غير متاح حاليًا — جرّب لاحقًا.</p>" +
+          "<button class='examBtn' type='button' id='oqBack'>رجوع للدرس</button></div>";
+        document.getElementById("oqBack").addEventListener("click", function () { showLesson(lessonId); });
+      });
+    window.scrollTo(0, 0);
+  }
+
+  function showOralWord() {
+    stopOralRecording();
+    var lesson = oralQuizData.lesson;
+    var words = lesson.words;
+    var word = words[oralQuizWord];
+    if (!word) { showOralFinal("🏁 خلصت اختبار الشفوي!"); return; }
+    oralQuizChosen = null;
+    var found = findLesson(oralQuizLesson);
+    var oralItem = null;
+    (found.lesson.items || []).forEach(function (it) { if (it.key === "oral") oralItem = it; });
+    var photo = oralItem ? "<img class='photo' loading='lazy' src='" + esc(driveImg(oralItem.driveId)) + "' alt=''>" : "";
+    var scoreSoFar = oralQuizMarks.reduce(function (s, m) { return s + (m.poll || 0) + (m.record || 0); }, 0);
+    view.innerHTML = "<div class='lessonHead'><span class='levelTag'>اختبار الشفوي</span>" +
+      "<h2>" + esc(lesson.lessonTitle || found.lesson.title) + "</h2></div>" +
+      photo +
+      "<div class='gateCard'><div class='muted'>الكلمة " + arabicNum(oralQuizWord + 1) + " من " + arabicNum(words.length) +
+      (scoreSoFar ? " — درجتك لحد دلوقتي: " + arabicNum(scoreSoFar) + " من " + arabicNum(words.length * 2) : "") + "</div>" +
+      "<div class='quizWord'>" + esc(word.word) + "</div>" +
+      "<button class='examBtn' type='button' id='oqPlay'>▶️ اسمع النطق</button>" +
+      "<p class='muted'>أنهي نطق صح؟ اختار الرقم:</p>" +
+      "<div class='quizPick'>" +
+      "<button type='button' data-pick='0'>١</button>" +
+      "<button type='button' data-pick='1'>٢</button>" +
+      "<button type='button' data-pick='2'>٣</button></div>" +
+      "<div class='quizFeedback' id='oqFeedback'></div>" +
+      "<div id='oqRecord'></div></div>";
+    if (word.audio) {
+      var audio = new Audio("data:audio/ogg;base64," + word.audio);
+      oralQuizAudio = audio;
+      document.getElementById("oqPlay").addEventListener("click", function () {
+        try { audio.currentTime = 0; audio.play(); } catch (e) {}
+      });
+      try { var p = audio.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+    } else {
+      document.getElementById("oqPlay").disabled = true;
+    }
+    view.querySelectorAll("[data-pick]").forEach(function (btn) {
+      btn.addEventListener("click", function () { answerOralWord(parseInt(btn.getAttribute("data-pick"), 10)); });
+    });
+    window.scrollTo(0, 0);
+  }
+
+  function answerOralWord(chosen) {
+    oralQuizChosen = chosen;
+    view.querySelectorAll("[data-pick]").forEach(function (btn) {
+      btn.disabled = true;
+      if (parseInt(btn.getAttribute("data-pick"), 10) === chosen) btn.classList.add("picked");
+    });
+    fetch("/quiz-app-answer", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: oralQuizCode, lessonId: oralQuizLesson, wordIndex: oralQuizWord, chosen: chosen }),
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      if (!data || !data.ok) {
+        document.getElementById("oqFeedback").textContent = "تعذّر إرسال الإجابة — جرّب تاني.";
+        view.querySelectorAll("[data-pick]").forEach(function (btn) { btn.disabled = false; btn.classList.remove("picked"); });
+        return;
+      }
+      // The feedback is "✅/❌ …" + the record prompt (bot text, with a
+      // "/cancel" line that means nothing in the app) — show only the
+      // verdict line here; the record UI below carries its own prompt.
+      var verdict = String(data.feedback || "").split("\n\n")[0];
+      document.getElementById("oqFeedback").textContent = verdict;
+      showOralRecord(oralQuizData.lesson.words[oralQuizWord]);
+    }).catch(function () {
+      document.getElementById("oqFeedback").textContent = "تعذّر إرسال الإجابة — جرّب تاني.";
+      view.querySelectorAll("[data-pick]").forEach(function (btn) { btn.disabled = false; btn.classList.remove("picked"); });
+    });
+  }
+
+  function showOralRecord(word) {
+    var box = document.getElementById("oqRecord");
+    if (!box) return;
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+      box.innerHTML = "<div id='error'>التسجيل مش متاح في المتصفح ده — جرّب تحل الشفوي من بوت تليجرام.</div>";
+      return;
+    }
+    box.innerHTML = "<p class='muted'>🎙 دلوقتي انطق كلمة " + esc(word.word) + " وسجّلها هنا.</p>" +
+      "<button class='examBtn' type='button' id='oqRec'>🎙 سجّل</button>" +
+      "<div class='qErr' id='oqRecErr'></div>";
+    var recBtn = document.getElementById("oqRec");
+    var errEl = document.getElementById("oqRecErr");
+    recBtn.addEventListener("click", function () {
+      if (oralRecorder) { stopOralRecording(); recBtn.textContent = "🎙 سجّل"; return; }
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+        oralRecordChunks = [];
+        oralRecordMime = "";
+        oralRecordStream = stream;
+        oralRecorder = new MediaRecorder(stream);
+        oralRecordMime = oralRecorder.mimeType || "";
+        oralRecordStart = Date.now();
+        oralRecorder.ondataavailable = function (e) { if (e.data && e.data.size) oralRecordChunks.push(e.data); };
+        oralRecorder.onstop = function () { submitOralRecording(word); };
+        oralRecorder.start();
+        recBtn.textContent = "⏹ إيقاف التسجيل";
+      }).catch(function () {
+        errEl.textContent = "مش قادر أوصل للميكروفون — اسمح بالتسجيل وحاول تاني.";
+        errEl.style.display = "block";
+      });
+    });
+  }
+
+  function submitOralRecording(word) {
+    // The recording bytes are NEVER uploaded: only duration + size go
+    // to the Worker for validation (same rule as the bots), then the
+    // blob is dropped.
+    var blob = new Blob(oralRecordChunks, { type: oralRecordMime || "audio/webm" });
+    var seconds = (Date.now() - oralRecordStart) / 1000;
+    var errEl = document.getElementById("oqRecErr");
+    var btn = document.getElementById("oqRec");
+    function recFail(msg) {
+      if (errEl) { errEl.textContent = msg; errEl.style.display = "block"; }
+      if (btn) { btn.disabled = false; btn.textContent = "🎙 سجّل"; }
+    }
+    if (seconds < 2) { recFail("⚠️ التسجيل قصير جدًا — انطق كلمة " + word.word + " وسجّل تاني."); return; }
+    if (seconds > 60) { recFail("⚠️ التسجيل طويل جدًا — انطق كلمة " + word.word + " مرة واحدة بس وسجّل تاني."); return; }
+    if (blob.size < 1000) { recFail("⚠️ التسجيل مش واضح — انطق كلمة " + word.word + " وسجّل تاني."); return; }
+    if (btn) { btn.disabled = true; btn.textContent = "جارٍ إرسال الدرجة…"; }
+    fetch("/quiz-app-record", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: oralQuizCode, lessonId: oralQuizLesson, wordIndex: oralQuizWord, chosen: oralQuizChosen, duration: Math.round(seconds * 10) / 10, size: blob.size }),
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      if (!data || !data.ok) {
+        if (data && data.error === "invalid-recording" && data.text) { recFail(data.text); return; }
+        if (data && data.error === "already-done" && data.text) { showOralFinal(data.text); return; }
+        recFail("تعذّر إرسال الدرجة — جرّب تاني.");
+        return;
+      }
+      if (data.finished) { showOralFinal(data.finalText || ("🏁 خلصت اختبار الشفوي! جبت " + data.score + " من " + data.total + " درجة.")); return; }
+      oralQuizWord = data.nextWordIndex;
+      showOralWord();
+    }).catch(function () {
+      recFail("تعذّر إرسال الدرجة — جرّب تاني.");
+    });
+  }
+
+  function showOralFinal(text) {
+    stopOralRecording();
+    view.innerHTML = "<div class='gateCard'><div class='gateIcon'>🏁</div><h2>اختبار الشفوي</h2>" +
+      "<p style='white-space:pre-line'>" + esc(text || "") + "</p>" +
+      "<button class='examBtn' type='button' id='oqBack'>رجوع للدرس</button></div>";
+    document.getElementById("oqBack").addEventListener("click", function () { showLesson(oralQuizLesson); });
+    window.scrollTo(0, 0);
+  }
+
   function goBack() {
     if (cinemaVideo) { closeCinema(); return; }
     if (current === "cert") { showHome(); return; }
@@ -689,6 +966,9 @@
       return;
     }
     if (examLesson) { showLesson(examLesson); return; }
+    // Back from the oral quiz returns to its lesson (and stops any
+    // recording in progress).
+    if (current === "oralquiz" && oralQuizLesson) { stopOralRecording(); showLesson(oralQuizLesson); return; }
     // Back from a lesson returns to its level list, not to the home
     // screen; back from a level list returns home.
     if (current && String(current).indexOf("level:") === 0) { showHome(); return; }

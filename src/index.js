@@ -10728,6 +10728,130 @@ export default {
       if (!done) return Response.json({ ok: false, error: "bad-input" }, { status: 400 });
       return Response.json({ ok: true, done });
     }
+    // Oral quiz inside the web app (2026-11-30, user order — the bots
+    // already have it open to all students; the app must offer the same
+    // quiz, same rules, same shared state by CODE):
+    //   GET /quiz-app?code=<code>&lesson=<lessonId>
+    //     → { ok, name, lesson: { lessonId, lessonTitle, words: [{ word, wordId, audio }] },
+    //         completed, progress } — progress is the shared record, so a
+    //         word solved in the app continues at the next word on the
+    //         bots and vice versa.
+    //   POST /quiz-app-answer { code, lessonId, wordIndex, chosen }
+    //     → { ok, correct, correctSlot, feedback } — the pick verdict
+    //       only; no state changes.
+    //   POST /quiz-app-record { code, lessonId, wordIndex, chosen, duration, size }
+    //     → { ok, correct, correctSlot, score, total, nextWordIndex,
+    //         finished, finalText } — grades the pick, validates the
+    //       recording, saves the shared progress (or completion on the
+    //       last word) and POSTs the running Shafawy grade.
+    // Code-authenticated, NOT Bearer: the app must never hold the
+    // registry secret. A code is valid only when lookupCodeName finds
+    // it in the live registration sheet (the same check /checkcode
+    // uses) — a forged code gets 400 (sheet down: 502) and never sees
+    // the audio. correctSlot NEVER leaves the Worker: the app asks for
+    // the pick verdict and the Worker grades everything server-side.
+    // The one-attempt gate applies with NO admin exemption in the app
+    // (the app has no admin identity; the admin re-tests on the bots,
+    // where the exemption works): shared done → already-done with the
+    // score, no new attempt. The recording is validated by metadata
+    // only (duration 2–60 s, size ≥ 1 KB) — the app sends duration +
+    // size, never the audio bytes. One Worker request per call.
+    if (url.pathname === "/quiz-app" || url.pathname === "/quiz-app-answer" || url.pathname === "/quiz-app-record") {
+      const sc = (payload) => storeCall(env, payload);
+      const appCodeIdentity = async (code) => {
+        const c = String(code ?? "").trim();
+        if (!/^\d{6,10}$/u.test(c)) return { error: "bad-code" };
+        let name;
+        try { name = await lookupCodeName(c); } catch { return { error: "sheet-unreachable" }; }
+        if (!name) return { error: "bad-code" };
+        return { code: c, name };
+      };
+      const appCodeError = (error) => Response.json({ ok: false, error }, { status: error === "sheet-unreachable" ? 502 : 400 });
+      if (url.pathname === "/quiz-app") {
+        if (request.method !== "GET") return Response.json({ ok: false, error: "bad-method" }, { status: 405 });
+        const code = String(url.searchParams.get("code") ?? "").trim();
+        const lessonId = String(url.searchParams.get("lesson") ?? "").trim();
+        if (!code || !lessonId) return Response.json({ ok: false, error: "bad-input" }, { status: 400 });
+        const id = await appCodeIdentity(code);
+        if (id.error) return appCodeError(id.error);
+        const lesson = await quizLessonForSync(sc, lessonId);
+        if (!lesson) return Response.json({ ok: false, error: "no-lesson" });
+        const state = await getSharedQuizState(sc, id.code, lessonId);
+        if (state.done) {
+          return Response.json({ ok: false, error: "already-done", score: state.done.score, total: state.done.total, text: quizAlreadyDoneText(lesson.lessonTitle, state.done.score, state.done.total) });
+        }
+        // correctSlot stays server-side: the words carry the audio only.
+        const words = lesson.words.map((w) => ({ word: w.word, wordId: w.wordId, audio: w.audio }));
+        return Response.json({ ok: true, name: id.name, lesson: { lessonId: lesson.lessonId, lessonTitle: lesson.lessonTitle, words }, completed: null, progress: state.progress });
+      }
+      let body = {};
+      if (request.method !== "POST") return Response.json({ ok: false, error: "bad-method" }, { status: 405 });
+      try { body = await request.json(); } catch { return Response.json({ ok: false, error: "bad-request" }, { status: 400 }); }
+      const code = String(body.code ?? "").trim();
+      const lessonId = String(body.lessonId ?? "").trim();
+      const wordIndex = Number(body.wordIndex);
+      const chosen = Number(body.chosen);
+      if (!code || !lessonId || !Number.isInteger(wordIndex) || wordIndex < 0 || !Number.isInteger(chosen) || chosen < 0 || chosen > 2) {
+        return Response.json({ ok: false, error: "bad-input" }, { status: 400 });
+      }
+      const id = await appCodeIdentity(code);
+      if (id.error) return appCodeError(id.error);
+      const lesson = await loadQuizLesson(sc, lessonId);
+      if (!lesson?.words?.length) return Response.json({ ok: false, error: "no-lesson" });
+      if (wordIndex >= lesson.words.length) return Response.json({ ok: false, error: "bad-input" }, { status: 400 });
+      const state = await getSharedQuizState(sc, id.code, lessonId);
+      if (state.done) {
+        // POST routes: a finished quiz is a blocked attempt (400), not a
+        // state reply — the GET route above answers already-done with 200.
+        return Response.json({ ok: false, error: "already-done", score: state.done.score, total: state.done.total, text: quizAlreadyDoneText(lesson.lessonTitle, state.done.score, state.done.total) }, { status: 400 });
+      }
+      const word = lesson.words[wordIndex];
+      if (url.pathname === "/quiz-app-answer") {
+        return Response.json({ ok: true, correct: chosen === word.correctSlot, correctSlot: word.correctSlot, feedback: quizPollFeedbackText(word.word, chosen, word.correctSlot) });
+      }
+      // /quiz-app-record: grades the pick + recording, saves the shared
+      // progress (or completion on the last word) and POSTs the running
+      // Shafawy grade — fire-and-forget, like the bots.
+      const duration = Number(body.duration);
+      const size = Number(body.size);
+      if (!Number.isFinite(duration) || !Number.isFinite(size)) return Response.json({ ok: false, error: "bad-input" }, { status: 400 });
+      // The shared progress is the source of truth: a word already
+      // solved returns the current state without re-posting; a skipped
+      // word is a bad request.
+      if (state.progress && wordIndex < state.progress.wordIndex) {
+        return Response.json({ ok: true, alreadySolved: true, score: state.progress.score, total: state.progress.total, nextWordIndex: state.progress.wordIndex, finished: false });
+      }
+      if (state.progress && wordIndex > state.progress.wordIndex) {
+        return Response.json({ ok: false, error: "bad-input" }, { status: 400 });
+      }
+      const check = validateOralVoice({ duration, file_size: size });
+      if (!check.ok) {
+        return Response.json({ ok: false, error: "invalid-recording", reason: check.reason, text: quizRejectedText(word.word, check.reason) });
+      }
+      const marks = [...(state.progress?.marks ?? [])];
+      while (marks.length < wordIndex) marks.push({ poll: 0, record: 0 });
+      marks[wordIndex] = { poll: chosen === word.correctSlot ? 1 : 0, record: 1 };
+      const score = quizScore(marks);
+      const total = quizTotalMarks(lesson.words);
+      const nextWordIndex = wordIndex + 1;
+      const finished = nextWordIndex >= lesson.words.length;
+      if (finished) {
+        const done = await saveSharedQuizDone(sc, id.code, lessonId, { score, total });
+        if (!done) return Response.json({ ok: false, error: "bad-input" }, { status: 400 });
+      } else {
+        const progress = await saveSharedQuizProgress(sc, id.code, lessonId, { wordIndex: nextWordIndex, marks, score, total });
+        if (!progress) return Response.json({ ok: false, error: "bad-input" }, { status: 400 });
+      }
+      const grade = buildShafawyGrade({ name: id.name, code: id.code, lessonTitle: lesson.lessonTitle, score, total, platform: "التطبيق" });
+      await inBackground(ctx, (async () => {
+        try {
+          const sheetPost = await postShafawyGrade(env.SHAFAWY_SHEET_URL, env.SHAFAWY_SHEET_SECRET, grade);
+          if (!sheetPost.ok) console.error("Shafawy grade post failed (app)", sheetPost.error, "lesson", lesson.lessonTitle);
+          try { await storeCall(env, { op: "put", key: `oral:shafawy-last-post:app:${id.code}`, value: { at: new Date().toISOString(), ok: sheetPost.ok, error: sheetPost.error ?? null, row: sheetPost.row ?? null, lesson: lesson.lessonTitle } }); } catch { /* diagnostic only */ }
+        } catch { /* the Sheet write never fails the quiz */ }
+      })());
+      return Response.json({ ok: true, correct: chosen === word.correctSlot, correctSlot: word.correctSlot, score, total, nextWordIndex, finished, finalText: finished ? quizFinalText(score, total, marks, lesson.words, lesson.lessonTitle) : null });
+    }
     // Live code check for the greeting's name (see lookupCodeName): the
     // sheet only supplies the name — eligibility is the form's own list.
     if (request.method === "GET" && url.pathname === "/checkcode") {
