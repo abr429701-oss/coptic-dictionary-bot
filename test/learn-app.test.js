@@ -240,6 +240,32 @@ test("learn-app: index.html renders the exam in-app and submits through the Apps
   assert.ok(appHtml.includes('fetch("/getcode"'), "code lookup goes through the Worker");
 });
 
+test("learn-app: redesign (2026-11-30) — Coptic typeface, design tokens, dark mode, motion", () => {
+  // The dictionary name renders in the CORRECT Coptic font: CSAvaVeni
+  // (the Android app's font), subset to the Coptic ranges and bundled
+  // as woff2, with Noto Sans Coptic as the fallback source.
+  assert.ok(appHtml.includes("@font-face"), "a webfont is declared");
+  assert.ok(appHtml.includes("CopticWeb"), "the Coptic webfont family");
+  assert.ok(appHtml.includes("fonts/csava-veni-coptic.woff2"), "the bundled CSAvaVeni subset");
+  assert.ok(appHtml.includes("notosanscoptic"), "Noto Sans Coptic fallback source");
+  assert.ok(appHtml.includes("class='heroMark coptic'"), "the hero mark uses the Coptic font");
+  assert.ok(appHtml.includes("brandMark coptic"), "the top bar carries the dictionary name in the Coptic font");
+  assert.ok(appHtml.includes("Ⲭⲏⲙⲓ"), "the Coptic name itself");
+  assert.ok(appHtml.includes("القاموس القبطي"), "the dictionary name in Arabic");
+  assert.ok(appHtml.includes("quizWord coptic"), "quiz words render in the Coptic font");
+  // One design system: tokens, dark mode, motion.
+  assert.ok(appHtml.includes("--teal-soft"), "design tokens");
+  assert.ok(appHtml.includes("prefers-color-scheme: dark"), "dark theme variables");
+  assert.ok(appHtml.includes("color-scheme: light dark"), "form controls follow the theme");
+  assert.ok(appHtml.includes("@keyframes viewIn"), "view entrance animation");
+  assert.ok(appHtml.includes("prefers-reduced-motion"), "motion is disabled when the user asks for it");
+  assert.ok(appHtml.includes("focus-visible"), "keyboard focus is visible");
+  // The bundled font file itself: a real woff2, subsetted (small).
+  const fontBytes = readFileSync(resolve(testRoot, "public", "learn-app", "fonts", "csava-veni-coptic.woff2"));
+  assert.equal(fontBytes.subarray(0, 4).toString("ascii"), "wOF2", "the bundled font is a woff2");
+  assert.ok(fontBytes.length > 2000 && fontBytes.length < 100000, `subsetted font is small (${fontBytes.length} bytes)`);
+});
+
 test("learn-app: media allow-list covers every lesson photo/video and exam image", () => {
   const mediaJson = JSON.parse(readFileSync(resolve(testRoot, "src", "lesson-media.json"), "utf8"));
   const ids = new Set(mediaJson.ids);
