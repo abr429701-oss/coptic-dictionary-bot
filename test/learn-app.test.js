@@ -9,6 +9,7 @@ const testRoot = fileURLToPath(new URL("..", import.meta.url));
 const appJson = JSON.parse(readFileSync(resolve(testRoot, "public", "learn-app", "lessons.json"), "utf8"));
 const examJson = JSON.parse(readFileSync(resolve(testRoot, "public", "learn-app", "exams.json"), "utf8"));
 const appHtml = readFileSync(resolve(testRoot, "public", "learn-app", "index.html"), "utf8");
+const examSubmitJs = readFileSync(resolve(testRoot, "learn-app", "exam-submit.js"), "utf8");
 
 // The learning web app (2026-11-13): static page, no locks, all lessons open.
 // lessons.json is generated from the frozen manifest — this test pins them
@@ -125,11 +126,31 @@ test("learn-app: exams.json covers all 12 forms with submit URLs and code valida
   }
 });
 
-test("learn-app: index.html renders the exam in-app and posts to Google", () => {
+test("learn-app: index.html renders the exam in-app and submits through the Apps Script", () => {
   assert.ok(appHtml.includes('fetch("exams.json")'), "exam data loads lazily");
   assert.ok(appHtml.includes("data-exam"), "lesson exam button opens the in-app exam");
   assert.ok(appHtml.includes("إرسال الإجابات"), "exam submit button");
-  assert.ok(appHtml.includes('mode: "no-cors"'), "answers POST straight to Google");
+  // Exam submission (2026-11-30): the app follows the Android app's
+  // flow — live questions with the answer key from the central Apps
+  // Script, a locally computed score, and a POST to ?action=submitExam,
+  // which appends the row to the Form's own linked response sheet.
+  // The Form itself is never submitted: it requires sign-in, so the
+  // old anonymous formResponse POST was rejected with 401 while the
+  // no-cors fetch showed a false "تم إرسال إجابتك".
+  assert.ok(appHtml.includes('src="exam-submit.js"'), "the exam-submit module loads with the page");
+  assert.ok(appHtml.includes("fetchExamQuestions"), "the exam opens on the script's live questions");
+  assert.ok(appHtml.includes("postExamSubmission"), "answers go through the script's submitExam action");
+  assert.ok(appHtml.includes("ExamSubmit"), "the app calls the exam-submit module");
+  assert.ok(appHtml.includes("computeLocalScore"), "the score is computed locally, like the Android app");
+  assert.ok(appHtml.includes("الامتحان غير متاح حاليًا"), "a failed question fetch never shows a form that cannot submit");
+  assert.ok(appHtml.includes("درجتك"), "the success screen shows the computed score");
+  assert.ok(!appHtml.includes('mode: "no-cors"'), "no opaque no-cors POST — the reply is read back");
+  assert.ok(!appHtml.includes("fbzx"), "no random fbzx formResponse POST anymore");
+  // The module itself carries the script endpoints and the reply mapping.
+  assert.ok(examSubmitJs.includes("getQuestions"), "live questions come from the script");
+  assert.ok(examSubmitJs.includes("submitExam"), "answers go to the script's submitExam action");
+  assert.ok(examSubmitJs.includes("already_submitted"), "a repeat submission shows the script's message, not success");
+  assert.ok(examSubmitJs.includes('"text/plain"'), "the POST is a simple request — no preflight");
   assert.ok(appHtml.includes("هذا السؤال مطلوب."), "required validation like Google Forms");
   assert.ok(appHtml.includes("codeMatches"), "code check with a set fallback if the giant regex cannot compile");
   assert.ok(appHtml.includes("fail closed"), "an unverifiable code blocks the submit instead of passing");
@@ -178,7 +199,7 @@ test("learn-app: index.html renders the exam in-app and posts to Google", () => 
   // missing-exams message twice after two taps on "عرض الشهادة").
   assert.ok(appHtml.includes("showTopError"), "error banners go through one helper");
   assert.ok(appHtml.includes('querySelector("#error")'), "the helper clears the previous banner first");
-  assert.strictEqual(appHtml.split("showTopError(").length - 1, 4, "one helper definition + three call sites (cert, get-code, exam submit)");
+  assert.strictEqual(appHtml.split("showTopError(").length - 1, 5, "one helper definition + four call sites (cert, get-code, exam submit failure, exam missing code)");
   // Live exam pattern (2026-11-13): the teacher's sequencing lives in the
   // Forms themselves — each form's code question only allows the codes of
   // students eligible for THAT exam — so a code the baked pattern does

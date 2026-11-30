@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>تعلم اللغة القبطية</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="exam-submit.js"></script>
 <style>
   :root {
     --ink: #101d1a;
@@ -323,6 +324,7 @@
   }
   .success h2 { margin: 0 0 8px; font-size: 23px; }
   .confirm { white-space: pre-wrap; line-height: 1.9; font-size: 15px; margin: 12px 0 22px; }
+  .scoreLine { font-size: 19px; font-weight: 700; margin: 10px 0 4px; }
   #error {
     background: var(--danger-soft); color: var(--danger); border: 1px solid #f0c9c6;
     padding: 14px 16px; border-radius: 14px; margin: 20px 0; font-size: 14px; font-weight: 700;
@@ -350,8 +352,10 @@
   var examForm = null;
   var examQuestions = null; // visible questions (the code question is gated out)
   var examLesson = null;
+  var examLevel = null; // "المستوى الأول" / "المستوى الثاني" — sent with the submission
   var examCode = null; // code verified at the gate, submitted as its answer
   var examCodeEntryId = null;
+  var examCodeTitle = null; // title of the baked code question (matched against the live list)
   var codeNamesCache = null;
   var lastGate = null; // {form, codeQ, lessonId} — to return to the gate from get-code
   var getCodeFrom = "home"; // "home" or "gate"
@@ -1020,6 +1024,15 @@
       }).join("");
       return "<div class='qCard' data-q='" + q.entryId + "'>" + head + opts + err + "</div>";
     }
+    if (q.type === 3) {
+      // Checkbox questions (the script returns them as CHECKBOX with
+      // correctValue as the sorted ", "-join): several picks, graded
+      // as one answer.
+      var boxes = (q.options || []).map(function (opt) {
+        return "<label class='opt'><input type='checkbox' name='q_" + q.entryId + "' value='" + esc(opt) + "'><span>" + esc(opt) + "</span></label>";
+      }).join("");
+      return "<div class='qCard' data-q='" + q.entryId + "'>" + head + boxes + err + "</div>";
+    }
     if (q.type === 4) {
       // Google renders its dropdowns single-select even when the title says
       // "choose all" — the in-app exam does the same.
@@ -1444,19 +1457,53 @@
     });
   }
 
+  // The exam opens on the LIVE questions (with the answer key) from
+  // the central Apps Script — the same source the Android app uses.
+  // The baked exams.json has no answer key, so the score can only be
+  // computed from the live list. If the live list cannot be loaded,
+  // the exam does NOT open: a form that cannot be submitted must never
+  // be shown as submittable (the old formResponse POST failed silently
+  // for exactly that reason — the Form requires sign-in).
   function showExam(form, lessonId, verifiedCode, codeEntryId) {
     examForm = form;
     examLesson = lessonId;
+    examLevel = lessonId && lessonId.indexOf("m_learn_l2_") === 0 ? "المستوى الثاني" : "المستوى الأول";
     examCode = verifiedCode || null;
     examCodeEntryId = codeEntryId || null;
+    examCodeTitle = null;
+    (form.questions || []).forEach(function (q) {
+      if (!examCodeTitle && codeEntryId !== null && q.entryId === codeEntryId) examCodeTitle = q.title;
+    });
+    examQuestions = null;
     current = "exam";
     titleEl.textContent = form.title;
     backBtn.style.display = "";
     if (tg && tg.BackButton) { try { tg.BackButton.show(); } catch (e) {} }
+    view.innerHTML = "<div class='gateCard'><div class='loader'><span></span><span></span><span></span></div>" +
+      "<p class='muted'>جارٍ تحميل أسئلة الامتحان…</p></div>";
+    window.scrollTo(0, 0);
+    ExamSubmit.fetchExamQuestions(fetch, form.formId).then(function (scriptQuestions) {
+      if (current !== "exam" || examForm !== form) return; // the student navigated away meanwhile
+      renderExamQuestions(form, scriptQuestions);
+    }).catch(function () {
+      if (current !== "exam" || examForm !== form) return;
+      view.innerHTML = "<div class='gateCard'><div class='gateIcon'>⚠️</div>" +
+        "<h2>الامتحان غير متاح حاليًا — جرّب لاحقًا.</h2>" +
+        "<p class='muted'>تعذّر تحميل أسئلة الامتحان دلوقتي.</p>" +
+        "<button class='examBtn' type='button' id='examRetry'>حاول تاني</button>" +
+        "<button class='linkBtn' type='button' id='examBack'>رجوع للدرس</button></div>";
+      document.getElementById("examRetry").addEventListener("click", function () { showExam(form, lessonId, verifiedCode, codeEntryId); });
+      document.getElementById("examBack").addEventListener("click", function () { showLesson(lessonId); });
+      window.scrollTo(0, 0);
+    });
+  }
+
+  function renderExamQuestions(form, scriptQuestions) {
     // The code question was answered at the gate — it is not shown again
     // inside the exam, but its verified answer is submitted with the rest.
-    var visible = (form.questions || []).filter(function (q) {
-      return !(q.validation && q.entryId === codeEntryId);
+    var mapped = ExamSubmit.mapScriptQuestions(scriptQuestions, form.questions || []);
+    var visible = mapped.filter(function (q) {
+      return !(examCode && examCodeTitle && q.title === examCodeTitle);
     });
     examQuestions = visible;
     var total = visible.filter(function (q) { return q.entryId !== null; }).length;
@@ -1471,7 +1518,7 @@
       "<div class='muted' id='examProgressText'>أجبت على 0 من " + total + " أسئلة</div></div>" +
       "<form id='examForm' novalidate>" + body +
       "<div class='submitBar'><button class='examBtn' type='submit'>إرسال الإجابات</button></div>" +
-      "<div class='muted examNote'>إجابتك هتتبعت لجوجل فورم مباشرة وتتحفظ في نفس شيت النتائج، كأنك فتحت الفورم بالظبط.</div>" +
+      "<div class='muted examNote'>إجابتك هتتبعت وتتحفظ في شيت النتائج، ودرجتك هتظهر بعد الإرسال.</div>" +
       "</form>";
     var formEl = document.getElementById("examForm");
     formEl.addEventListener("submit", submitExam);
@@ -1521,6 +1568,8 @@
         v = el ? el.value.trim() : "";
       } else if (q.type === 2) {
         v = formEl.querySelector("input[name='q_" + q.entryId + "']:checked") ? "x" : "";
+      } else if (q.type === 3) {
+        v = formEl.querySelector("input[name='q_" + q.entryId + "']:checked") ? "x" : "";
       }
       if (v) done++;
     });
@@ -1530,13 +1579,19 @@
     if (txt) txt.textContent = "أجبت على " + done + " من " + total + " أسئلة";
   }
 
+  // Submit through the central Apps Script — the Android app's flow
+  // (2026-11-30). The Form itself is never submitted: it requires
+  // sign-in and the app has no Google session, so a formResponse POST
+  // is rejected with 401. The script appends the row to the Form's own
+  // linked response sheet, and its reply is READABLE — the success
+  // screen appears only on {success:true}, so a rejected submission
+  // can never again look like a sent one.
   function submitExam(ev) {
     ev.preventDefault();
     var formEl = document.getElementById("examForm");
-    var answers = [];
-    // The code verified at the gate is submitted as the code question's
-    // answer, so the responses sheet gets exactly the same data as before.
-    if (examCodeEntryId !== null && examCode) answers.push({ entryId: examCodeEntryId, value: examCode });
+    var answers = []; // [{title, answer}] — the script matches answers to the sheet by title
+    var answersByTitle = {};
+    var codeAnswer = examCode || "";
     var firstBad = null;
     function fail(entryId, msg, el) {
       var errEl = formEl.querySelector("[data-err='" + entryId + "']");
@@ -1554,6 +1609,13 @@
       } else if (q.type === 2) {
         el = formEl.querySelector("input[name='q_" + q.entryId + "']:checked");
         value = el ? el.value : "";
+      } else if (q.type === 3) {
+        var checked = formEl.querySelectorAll("input[name='q_" + q.entryId + "']:checked");
+        var picked = [];
+        for (var i = 0; i < checked.length; i++) picked.push(checked[i].value);
+        picked.sort();
+        value = picked.join(", ");
+        el = checked.length ? checked[0] : null;
       }
       var errEl = formEl.querySelector("[data-err='" + q.entryId + "']");
       if (errEl) errEl.style.display = "none";
@@ -1563,36 +1625,70 @@
         // Full-string match, exactly like Google's "matches" validation.
         if (!codeMatches(q.validation.pattern, value)) { fail(q.entryId, q.validation.errorText || "إجابة غير صحيحة.", el); return; }
       }
-      if (value) answers.push({ entryId: q.entryId, value: value });
+      if (value) {
+        answers.push({ title: q.title, answer: value });
+        answersByTitle[q.title] = value;
+        // The exam opened without a gate: the code question is visible,
+        // so the typed code is the student's code for this submission.
+        if (examCodeTitle && q.title === examCodeTitle) codeAnswer = value;
+      }
     });
     if (firstBad) { firstBad.scrollIntoView({ block: "center" }); return; }
-    var params = new URLSearchParams();
-    params.set("fvv", "1");
-    params.set("pageHistory", "0");
-    params.set("fbzx", String(Math.floor(Math.random() * 1e20)));
-    answers.forEach(function (a) { params.append("entry." + a.entryId, a.value); });
+    if (!codeAnswer) {
+      var err = document.createElement("div");
+      err.id = "error";
+      err.textContent = "لازم تدخل الرقم الكودي الأول.";
+      showTopError(formEl, err);
+      window.scrollTo(0, 0);
+      return;
+    }
+    // The code verified at the gate is submitted as the code question's
+    // answer, so the responses sheet gets exactly the same data as before.
+    if (examCodeTitle) {
+      answers.push({ title: examCodeTitle, answer: codeAnswer });
+      answersByTitle[examCodeTitle] = codeAnswer;
+    }
+    var score = ExamSubmit.computeLocalScore(examQuestions, answersByTitle);
+    var submission = ExamSubmit.buildExamSubmission({
+      code: codeAnswer,
+      examUrl: ExamSubmit.examViewformUrl(examForm.formId),
+      answers: answers,
+      localScoreText: score.text,
+      level: examLevel,
+    });
     var btn = formEl.querySelector("[type='submit']");
     btn.disabled = true;
     btn.textContent = "جارٍ الإرسال…";
-    // Plain form POST straight to Google (no-cors: the response is opaque,
-    // the app cannot read it back — it only knows the request went out).
-    fetch(examForm.submitUrl, {
-      method: "POST", mode: "no-cors", body: params,
-    }).then(function () {
-      view.innerHTML = "<div class='success'><div class='checkCircle'>✓</div>" +
-        "<h2>تم إرسال إجابتك</h2>" +
-        "<div class='confirm'>" + esc(examForm.confirmationMessage || "تم استلام إجابتك.") + "</div>" +
-        "<button class='examBtn' type='button' id='examDone'>رجوع للدرس</button></div>";
-      document.getElementById("examDone").addEventListener("click", function () { showLesson(examLesson); });
-      window.scrollTo(0, 0);
+    ExamSubmit.postExamSubmission(fetch, submission).then(function (outcome) {
+      if (outcome.kind === "success") {
+        view.innerHTML = "<div class='success'><div class='checkCircle'>✓</div>" +
+          "<h2>تم إرسال إجابتك</h2>" +
+          "<div class='scoreLine'>درجتك: " + esc(score.text) + "</div>" +
+          "<div class='confirm'>" + esc(examForm.confirmationMessage || "تم استلام إجابتك.") + "</div>" +
+          "<button class='examBtn' type='button' id='examDone'>رجوع للدرس</button></div>";
+        document.getElementById("examDone").addEventListener("click", function () { showLesson(examLesson); });
+        window.scrollTo(0, 0);
+        return;
+      }
+      if (outcome.kind === "already") {
+        view.innerHTML = "<div class='success'><div class='checkCircle'>✓</div>" +
+          "<h2>تم إرسال إجابتك من قبل</h2>" +
+          "<div class='confirm'>" + esc(outcome.message || "لقد قمت بحل هذا الامتحان مسبقاً") + "</div>" +
+          "<button class='examBtn' type='button' id='examDone'>رجوع للدرس</button></div>";
+        document.getElementById("examDone").addEventListener("click", function () { showLesson(examLesson); });
+        window.scrollTo(0, 0);
+        return;
+      }
+      throw new Error(outcome.message || "submit failed");
     }).catch(function () {
-      // Network failure only: the form and everything typed stay in place.
+      // Any failure (network, or the script's own error): the form and
+      // everything typed stay in place, and NO success is shown.
       btn.disabled = false;
       btn.textContent = "إرسال الإجابات";
-      var err = document.createElement("div");
-      err.id = "error";
-      err.textContent = "تعذّر الإرسال — اتأكد من النت وحاول تاني.";
-      showTopError(formEl, err);
+      var err2 = document.createElement("div");
+      err2.id = "error";
+      err2.textContent = "تعذّر الإرسال — اتأكد من النت وحاول تاني.";
+      showTopError(formEl, err2);
       window.scrollTo(0, 0);
     });
   }
