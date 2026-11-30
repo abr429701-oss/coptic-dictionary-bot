@@ -1,8 +1,7 @@
 import { LEARN_LEVELS } from "./learn-manifest.js";
 
-// Oral quiz (اختبار الشفوي) — admin-only trial, Telegram only (2026-11-29).
-//
-// SINGLE-VOICE design (user order 2026-11-29, replaces the 3-separate-
+// Oral quiz (اختبار الشفوي) — open to all students since 30 Nov 2026
+// (was an admin-only trial, 2026-11-29). SINGLE-VOICE design (user order
 // voices design everywhere): the admin records ONE voice per word,
 // speaking the numbers himself — "واحد [النطق الأول]، اتنين [النطق
 // التاني]، تلاتة [النطق التالت]" — in a single file. The student listens

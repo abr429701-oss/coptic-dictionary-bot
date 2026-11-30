@@ -161,7 +161,7 @@ test("one attempt: quizLessonCompleted reads the saved grade, null when never fi
   assert.equal(await quizLessonCompleted(store, STUDENT2, L104), null);
 });
 
-test("one attempt: the admin retakes freely (exempt), the student still hears nothing from /oralquiz in the trial", async () => {
+test("one attempt: the admin retakes freely (exempt); a fresh student starts; a finished student is blocked", async () => {
   const fixture = makeOpusFixture(1.2, 440);
   const kv = fakeKv();
   seedUser(kv, ADMIN);
@@ -173,8 +173,16 @@ test("one attempt: the admin retakes freely (exempt), the student still hears no
   const adminCalls = await say(kvEnv(kv), ADMIN, "/oralquiz");
   assert.equal(polls(adminCalls).length, 1);
   assert.equal(voices(adminCalls).length, 1);
+  // A fresh student starts the quiz too (open to all, 30 Nov 2026).
   const studentCalls = await say(kvEnv(kv), STUDENT, "/oralquiz");
-  assert.equal(studentCalls.length, 0);
+  assert.equal(polls(studentCalls).length, 1);
+  assert.equal(voices(studentCalls).length, 1);
+  // A finished student is still blocked by the one-attempt gate.
+  seedResult(kv, STUDENT, "Student Test", L104, 8, 8);
+  const blockedCalls = await say(kvEnv(kv), STUDENT, "/oralquiz");
+  assert.equal(polls(blockedCalls).length, 0);
+  assert.equal(voices(blockedCalls).length, 0);
+  assert.match(sentTexts(blockedCalls), /خلصت اختبار الشفوي/);
 });
 
 test("already-done text names the lesson and the saved grade", () => {

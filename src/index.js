@@ -1092,14 +1092,15 @@ async function lessonKeyboards(env, userId, lesson) {
   if (itemButtons.length) navRows.push(itemButtons);
   // Oral quiz (اختبار الشفوي, 2026-11-29): any lesson with quiz data
   // (the bundled trial lesson, or one the admin built with /addquiz)
-  // gets the button — ADMIN ONLY while the user trials the feature.
-  if (isAdmin(env, userId) && await quizHasData((payload) => storeCall(env, payload), lesson.id)) navRows.push([{ text: ORAL_QUIZ_BUTTON }]);
+  // gets the button — open to all students (30 Nov 2026, user order).
+  if (await quizHasData((payload) => storeCall(env, payload), lesson.id)) navRows.push([{ text: ORAL_QUIZ_BUTTON }]);
   const lessonKeyboard = { keyboard: navRows, resize_keyboard: true };
   return { lessonKeyboard };
 }
 
 // ---- Oral quiz (اختبار الشفوي, 2026-11-29) --------------------------------
-// Admin-only trial, Telegram only. SINGLE-VOICE design (user order
+// Open to all students since 30 Nov 2026 (was an admin-only trial).
+// SINGLE-VOICE design (user order
 // 2026-11-29): each word is ONE voice ("واحد …، اتنين …، تلاتة …" in a
 // single file) + a quiz poll whose correct answer is the recording's
 // fixed correctSlot — no shuffling — then the student records the word.
@@ -1202,9 +1203,8 @@ async function startOralQuiz(env, chatId, userId, lessonId = null) {
   // One attempt per lesson (2026-11-29, per-platform): a student who
   // already finished a lesson's quiz cannot retake it — the saved grade
   // stands. The admin is exempt (testing). An abandoned attempt (no
-  // saved result) does not block re-entry. NOTE: the quiz is still an
-  // admin-only trial (the button and /oralquiz answer only the admin),
-  // so this gate fires the moment the trial opens to students.
+  // saved result) does not block re-entry. The quiz opened to all
+  // students 30 Nov 2026, so this gate now fires for them.
   if (!isAdmin(env, userId)) {
     const done = await quizLessonCompleted(store, userId, resolvedId);
     if (done) {
@@ -8530,11 +8530,9 @@ async function handleUpdate(update, env, ctx) {
       return;
     }
     // Oral quiz (اختبار الشفوي): "🎙 اختبار الشفوي" under a lesson with
-    // quiz data starts the quiz for that lesson. Admin-only trial
-    // (2026-11-29): the button is hidden from students, and a typed copy
-    // of its label from anyone else is ignored.
+    // quiz data starts the quiz for that lesson. Open to all students
+    // (30 Nov 2026, user order) — the one-attempt gate still applies.
     if (text === ORAL_QUIZ_BUTTON) {
-      if (!isAdmin(env, userId)) return;
       const quizUser = await getUser(env, userId);
       const lesson = findOralLesson(quizUser?.lastLessonId);
       if (!lesson || !(await quizHasData((payload) => storeCall(env, payload), lesson.id))) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: ORAL_QUIZ_NO_LESSON_TEXT }); return; }
@@ -9764,9 +9762,11 @@ async function handleUpdate(update, env, ctx) {
     await telegram(env, "sendMessage", { chat_id: message.chat.id, text: lines.join("\n").slice(0, 3800), parse_mode: "HTML" });
     return;
   }
-  // Oral quiz — admin-only trial (2026-11-29): a student typing /oralquiz
-  // gets no reply at all.
+  // Oral quiz — open to all students (30 Nov 2026, user order):
+  // /oralquiz starts the quiz for the last opened lesson with quiz
+  // data, else the trial lesson. The one-attempt gate still applies.
   if (text === "/oralquiz") {
+    await startOralQuiz(env, message.chat.id, userId);
     return;
   }
   // Oral-quiz builder — admin-only (2026-11-29): a student typing
@@ -9923,23 +9923,20 @@ async function handleUpdate(update, env, ctx) {
       }
     }
   }
-  // Oral quiz — admin-only trial (2026-11-29): a voice message while the
-  // user is waiting to record the current word IS the student's
-  // pronunciation of that word — validate it by metadata (2–60 s,
-  // ≥ 1 KB) and advance to the next word, or to the final score. The
-  // recording is never kept or forwarded anywhere. A voice sent before the
-  // poll is answered gets a hint instead of being consumed (the poll must
-  // be answered first); a stale quiz wait from a non-admin is dropped and
-  // the voice falls through to the normal handling below.
+  // Oral quiz — open to all students (30 Nov 2026, user order): a voice
+  // message while the user is waiting to record the current word IS the
+  // student's pronunciation of that word — validate it by metadata
+  // (2–60 s, ≥ 1 KB) and advance to the next word, or to the final
+  // score. The recording is never kept or forwarded anywhere. A voice
+  // sent before the poll is answered gets a hint instead of being
+  // consumed (the poll must be answered first).
   if (message.voice || message.audio) {
     const quizUser = await getUser(env, userId);
     const quiz = quizUser?.oralQuiz;
-    if (quiz?.awaiting && !isAdmin(env, userId)) {
-      await saveUser(env, userId, { ...quizUser, oralQuiz: undefined });
-    } else if (quiz?.awaiting === "poll" && isAdmin(env, userId)) {
+    if (quiz?.awaiting === "poll") {
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "🗳 جاوب على الاستبيان الأول، وبعدين سجّل نطقك." });
       return;
-    } else if (quiz?.awaiting === "record" && isAdmin(env, userId)) {
+    } else if (quiz?.awaiting === "record") {
       const lesson = await loadQuizLesson((payload) => storeCall(env, payload), quiz.lessonId);
       const words = lesson.words;
       const entry = words[quiz.wordIndex];

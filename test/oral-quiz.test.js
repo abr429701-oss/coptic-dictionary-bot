@@ -471,28 +471,39 @@ test("quiz button on the wrong lesson answers plainly", { skip: !hasFfmpeg }, as
   assert.equal(quizState(kv), undefined);
 });
 
-// --- admin-only trial: students must never see it --------------------------
+// --- open to all students (30 Nov 2026): the trial is over -----------
 
-test("student tapping the quiz button or typing /oralquiz gets no reply", async () => {
+test("student tapping the quiz button or typing /oralquiz starts the quiz", async () => {
   const kv = fakeKv();
   const kvEnv = { ...env, USERS: kv };
   seedStudent(kv);
   seedQuizRecord(kv);
-  assert.equal(sent(await say(kvEnv, STUDENT, ORAL_QUIZ_BUTTON)).length, 0);
-  assert.equal(sent(await say(kvEnv, STUDENT, "/oralquiz")).length, 0);
-  assert.equal(quizState(kv, STUDENT), undefined);
+  const startCalls = await say(kvEnv, STUDENT, ORAL_QUIZ_BUTTON);
+  assert.equal(voices(startCalls).length, 1, "one single voice per word");
+  assert.equal(polls(startCalls).length, 1, "one quiz poll right after it");
+  assert.equal(quizState(kv, STUDENT)?.awaiting, "poll");
+  // /oralquiz starts it too (a fresh student record).
+  const kv2 = fakeKv();
+  const kvEnv2 = { ...env, USERS: kv2 };
+  seedStudent(kv2);
+  seedQuizRecord(kv2);
+  const cmdCalls = await say(kvEnv2, STUDENT, "/oralquiz");
+  assert.equal(voices(cmdCalls).length, 1);
+  assert.equal(polls(cmdCalls).length, 1);
+  assert.equal(quizState(kv2, STUDENT)?.awaiting, "poll");
 });
 
-test("a stale quiz wait does not consume a student's voice", { skip: !hasFfmpeg }, async () => {
+test("a student's voice in a record wait is consumed (not dropped)", { skip: !hasFfmpeg }, async () => {
   const kv = fakeKv();
   const kvEnv = { ...env, USERS: kv };
   kv.store.set(`user:${STUDENT}`, {
     name: "Test Student",
     registeredAt: "2026-11-28T00:00:00.000Z",
     lastLessonId: "m_learn_l1_03",
-    oralQuiz: { lessonId: ORAL_QUIZ_LESSON_ID, attempt: 1, wordIndex: 0, correctSlot: 0, pollId: "poll-stale", pollMessageId: 1, awaiting: "record", marks: [] },
+    oralQuiz: { lessonId: ORAL_QUIZ_LESSON_ID, attempt: 1, wordIndex: 0, correctSlot: 0, pollId: "poll-stale", pollMessageId: 1, awaiting: "record", marks: [{ poll: 1, record: 0 }] },
   });
-  await sendVoice(kvEnv, STUDENT, { file_id: "stale-voice", duration: 5, file_size: 5000 });
-  assert.equal(quizState(kv, STUDENT), undefined);
-  assert.equal(kv.store.get(`oral:quiz:${STUDENT}`), undefined);
+  seedQuizRecord(kv);
+  const calls = await sendVoice(kvEnv, STUDENT, { file_id: "rec-student", duration: 5, file_size: 5000 });
+  assert.equal(quizState(kv, STUDENT)?.wordIndex, 1, "the recording advanced the student to word 2");
+  assert.equal(voices(calls).length, 1, "the next word's voice went out");
 });
