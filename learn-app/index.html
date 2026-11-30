@@ -172,6 +172,33 @@
   .examBtn:active { transform: scale(.98); }
   .examBtn:disabled { opacity: .45; box-shadow: none; }
 
+  /* ---- final exam (2026-11-30): the Android app's 3-step wizard —
+     code+password check, personal info + optional photo, then the
+     questions. The level-view button is gold (Android's gold final
+     button); the gate state (locked / done) is only known after the
+     student's code is entered, so the button itself is neutral. ---- */
+  .finalExamBtn {
+    display: block; text-align: center; font-size: 16px; font-weight: 800;
+    background: linear-gradient(135deg, #f4d97a, var(--gold-bright)); color: var(--teal-deep);
+    border-radius: 14px; padding: 16px; margin: 14px 0 8px; border: 0; width: 100%; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(180, 140, 20, .35);
+    transition: transform .15s ease;
+  }
+  .finalExamBtn:active { transform: scale(.98); }
+  .stepPill {
+    display: inline-block; font-size: 13px; font-weight: 700; color: var(--teal-deep);
+    background: rgba(230, 198, 92, .18); border: 1px solid rgba(230, 198, 92, .45);
+    border-radius: 999px; padding: 3px 12px; margin-bottom: 10px;
+  }
+  .photoPick {
+    border: 2px dashed var(--teal); border-radius: 14px; padding: 14px;
+    text-align: center; margin: 12px 0; cursor: pointer;
+  }
+  .photoPick img { width: 120px; height: 120px; object-fit: cover; border-radius: 50%; display: block; margin: 0 auto 8px; }
+  .reviewCorrect { border: 2px solid #2e7d32; border-radius: 12px; padding: 6px 10px; margin: 4px 0; background: rgba(46, 125, 50, .08); }
+  .reviewWrong { border: 2px solid #c62828; border-radius: 12px; padding: 6px 10px; margin: 4px 0; background: rgba(198, 40, 40, .06); }
+  .reviewNote { font-size: 14px; margin: 4px 0; }
+
   /* ---- oral quiz in a lesson (2026-11-30): same quiz as the bots —
      one voice per word, pick 1/2/3, record the word, grade per word ---- */
   .quizWord {
@@ -358,7 +385,25 @@
   var examCodeTitle = null; // title of the baked code question (matched against the live list)
   var codeNamesCache = null;
   var lastGate = null; // {form, codeQ, lessonId} — to return to the gate from get-code
-  var getCodeFrom = "home"; // "home" or "gate"
+  var getCodeFrom = "home"; // "home", "gate", or "final"
+
+  // Final exam (2026-11-30): the Android app's الامتحان النهائي as a
+  // 3-step wizard. The student's code is kept only in memory for the
+  // session — never stored. The model-answer review is cached in
+  // localStorage under Android's exact key
+  // "@exam_review_الامتحان النهائي - المستوى الأول/الثاني" so a
+  // re-tap can re-open it on this device, like Android's on-device
+  // cache.
+  var finalExam = null; // {formId, title, level, targetSheetUrl, targetSheetName} — the open final exam
+  var finalStep = 0; // 0 = code-prompt gate, 1/2/3 = wizard steps
+  var finalLevelIndex = null; // level view index, for Back
+  var finalQuestions = null; // all mapped questions of the final form
+  var finalSplit = null; // {step1, step2, step3} — Android's field split
+  var finalCode = null; // code verified at the gate / step 1
+  var finalName = null; // student name from the certificate-status check
+  var finalAnswers = {}; // answers by title, harvested step by step
+  var finalPhotoData = null; // raw base64 of the optional personal photo (no data-URL prefix)
+  var finalGateError = ""; // last gate error, shown in the gate card
 
   // Oral quiz (2026-11-30): same quiz as the bots, in the app. The code
   // is verified once per session (via /checkcode) and kept only in
@@ -555,9 +600,21 @@
         "<span class='lessonChips'>" + lessonChips(lesson) + "</span></span>" +
         "<span class='lessonArrow'>‹</span></button>";
     });
+    // The final exam, Android's gold button after the last lesson (the
+    // bots' exact wording). Its state — locked until every lesson exam
+    // of the level is done, done after solving — is only known once the
+    // student's code is entered, so the tap opens a code prompt first
+    // and the gate is checked there, server-side.
+    var fin = ExamSubmit.FINAL_EXAMS[String(li + 1)];
+    if (fin) {
+      html += "<button class='finalExamBtn' type='button' data-final='" + (li + 1) + "'>🏆 " + esc(fin.title) + "</button>";
+    }
     view.innerHTML = html;
     view.querySelectorAll("[data-lesson]").forEach(function (btn) {
       btn.addEventListener("click", function () { showLesson(btn.getAttribute("data-lesson")); });
+    });
+    view.querySelectorAll("[data-final]").forEach(function (btn) {
+      btn.addEventListener("click", function () { openFinalExam(Number(btn.getAttribute("data-final"))); });
     });
     window.scrollTo(0, 0);
   }
@@ -966,9 +1023,15 @@
     if (current === "cert") { showHome(); return; }
     if (current === "getcode") {
       if (getCodeFrom === "gate" && lastGate) { showCodeGate(lastGate.form, lastGate.codeQ, lastGate.lessonId); return; }
+      if (getCodeFrom === "final" && finalExam) { openFinalExam(Number(finalExam.level)); return; }
       showHome();
       return;
     }
+    // Back from the final-exam wizard: step 2/3 go to the previous
+    // step (Android's Back button does the same); step 1 / the gate /
+    // the done and review screens go back to the level list.
+    if (current === "final" && finalStep > 1) { renderFinalStep(finalStep - 1); return; }
+    if (current === "final" || current === "final-gate" || current === "final-done" || current === "final-review") { showLevel(finalLevelIndex); return; }
     if (examLesson) { showLesson(examLesson); return; }
     // Back from the oral quiz returns to its lesson (and stops any
     // recording in progress).
@@ -1586,12 +1649,17 @@
   // linked response sheet, and its reply is READABLE — the success
   // screen appears only on {success:true}, so a rejected submission
   // can never again look like a sent one.
-  function submitExam(ev) {
-    ev.preventDefault();
-    var formEl = document.getElementById("examForm");
+  // Harvests the answers of one rendered form (lesson exams and the
+  // final-exam wizard steps share it): reads every question's input,
+  // validates required + regex, and returns the title/answer pairs.
+  // opts.codeTitle is the title of the code question (its typed value
+  // becomes the submission's code); opts.codeAnswer is the fallback
+  // code when the form has no code question.
+  function collectExamAnswers(formEl, questions, opts) {
+    opts = opts || {};
     var answers = []; // [{title, answer}] — the script matches answers to the sheet by title
     var answersByTitle = {};
-    var codeAnswer = examCode || "";
+    var codeAnswer = opts.codeAnswer || "";
     var firstBad = null;
     function fail(entryId, msg, el) {
       var errEl = formEl.querySelector("[data-err='" + entryId + "']");
@@ -1599,7 +1667,7 @@
       if (el && el.classList) el.classList.add("invalid");
       if (!firstBad) firstBad = el || errEl;
     }
-    examQuestions.forEach(function (q) {
+    (questions || []).forEach(function (q) {
       if (q.entryId === null) return;
       var value = "";
       var el = null;
@@ -1630,10 +1698,20 @@
         answersByTitle[q.title] = value;
         // The exam opened without a gate: the code question is visible,
         // so the typed code is the student's code for this submission.
-        if (examCodeTitle && q.title === examCodeTitle) codeAnswer = value;
+        if (opts.codeTitle && q.title === opts.codeTitle) codeAnswer = value;
       }
     });
-    if (firstBad) { firstBad.scrollIntoView({ block: "center" }); return; }
+    return { answers: answers, answersByTitle: answersByTitle, codeAnswer: codeAnswer, firstBad: firstBad };
+  }
+
+  function submitExam(ev) {
+    ev.preventDefault();
+    var formEl = document.getElementById("examForm");
+    var collected = collectExamAnswers(formEl, examQuestions, { codeTitle: examCodeTitle, codeAnswer: examCode || "" });
+    var answers = collected.answers;
+    var answersByTitle = collected.answersByTitle;
+    var codeAnswer = collected.codeAnswer;
+    if (collected.firstBad) { collected.firstBad.scrollIntoView({ block: "center" }); return; }
     if (!codeAnswer) {
       var err = document.createElement("div");
       err.id = "error";
@@ -1691,6 +1769,453 @@
       showTopError(formEl, err2);
       window.scrollTo(0, 0);
     });
+  }
+
+  // ---- Final exam (الامتحان النهائي) ----
+  // Android's flow, adapted to the web app's reality: the app has no
+  // on-device submitted list and no logged-in code, so the gate is a
+  // code prompt + a server-side certificate-status check (the FINAL tab
+  // is the same source the certificate flow reads), and the 3-step
+  // wizard runs on the form's live questions. No admin-000 bypass:
+  // Android's bypass also requires isAdminMode, which does not exist
+  // in the web app. The password list reaches the client in step 1 —
+  // exactly like Android, which fetches the same lists and checks them
+  // on the device.
+
+  function finalReviewKey(level) {
+    return "@exam_review_الامتحان النهائي - المستوى " + (level === "2" ? "الثاني" : "الأول");
+  }
+
+  function loadFinalReview(level) {
+    try {
+      var raw = localStorage.getItem(finalReviewKey(level));
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  function saveFinalReview(level, cached) {
+    try { localStorage.setItem(finalReviewKey(level), JSON.stringify(cached)); } catch (e) {}
+  }
+
+  function mergeFinalAnswers(byTitle) {
+    Object.keys(byTitle || {}).forEach(function (t) { finalAnswers[t] = byTitle[t]; });
+  }
+
+  function openFinalExam(levelNum) {
+    var fin = ExamSubmit.FINAL_EXAMS[String(levelNum)];
+    if (!fin) return;
+    finalExam = fin;
+    finalLevelIndex = levelNum - 1;
+    finalStep = 0;
+    finalCode = null;
+    finalName = null;
+    finalAnswers = {};
+    finalPhotoData = null;
+    finalQuestions = null;
+    finalSplit = null;
+    finalGateError = "";
+    renderFinalGate();
+  }
+
+  // The gate: a code prompt, then the certificate-status check. The
+  // name appears live as typed (a /checkcode greeting only — the
+  // eligibility decision is the status check on "تحقق").
+  function renderFinalGate() {
+    current = "final-gate";
+    titleEl.textContent = finalExam.title;
+    backBtn.style.display = "";
+    if (tg && tg.BackButton) { try { tg.BackButton.show(); } catch (e) {} }
+    var err = finalGateError ? "<div class='qErr' style='display:block'>" + esc(finalGateError) + "</div>" : "";
+    view.innerHTML = "<div class='gateCard'><h2>" + esc(finalExam.title) + "</h2>" +
+      "<p class='muted'>لدخول الامتحان النهائي لازم تكون خلّصت كل امتحانات المستوى. أدخل الرقم الكودي الأول عشان نتحقق.</p>" +
+      "<input class='qText' type='text' id='finalGateCode' inputmode='numeric' autocomplete='off' placeholder='الرقم الكودي' value='" + esc(finalCode || "") + "'>" +
+      "<div class='qErr' id='finalGateName' style='display:none'></div>" +
+      err +
+      "<button class='examBtn' type='button' id='finalGateCheck'>تحقق</button>" +
+      "<button class='getCodeBtn' type='button' id='finalGateGetCode'>ما عندكش رقم كودي؟ اضغط هنا</button></div>";
+    var codeInput = document.getElementById("finalGateCode");
+    var nameEl = document.getElementById("finalGateName");
+    var checkBtn = document.getElementById("finalGateCheck");
+    var nameTimer = null;
+    codeInput.addEventListener("input", function () {
+      var code = codeInput.value.trim();
+      nameEl.style.display = "none";
+      if (nameTimer) clearTimeout(nameTimer);
+      if (!/^\d{7,}$/.test(code)) return;
+      nameTimer = setTimeout(function () {
+        fetch("/checkcode?code=" + encodeURIComponent(code))
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (data && data.name) {
+              nameEl.textContent = "✓ أهلاً، " + data.name;
+              nameEl.style.display = "block";
+              nameEl.style.color = "green";
+            }
+          }).catch(function () {});
+      }, 400);
+    });
+    checkBtn.addEventListener("click", function () {
+      var code = codeInput.value.trim();
+      if (!code) { finalGateError = "لازم تدخل الرقم الكودي الأول."; renderFinalGate(); return; }
+      finalCode = code; // keep the typed code in place if the check fails and the card re-renders
+      checkBtn.disabled = true;
+      checkBtn.textContent = "جارٍ التحقق…";
+      ExamSubmit.fetchCertStatus(fetch, code, finalExam.level).then(function (status) {
+        var gate = ExamSubmit.evaluateFinalGate(status, finalExam.level);
+        finalName = gate.name || "";
+        if (gate.state === "solved") { showFinalSolved(gate); return; }
+        if (gate.state === "locked") { showFinalLocked(gate); return; }
+        if (gate.state === "error") { finalGateError = "تعذّر التحقق دلوقتي — اتأكد من النت وحاول تاني."; renderFinalGate(); return; }
+        startFinalWizard();
+      }).catch(function () {
+        finalGateError = "تعذّر التحقق دلوقتي — اتأكد من النت وحاول تاني.";
+        renderFinalGate();
+      });
+    });
+    document.getElementById("finalGateGetCode").addEventListener("click", function () { showGetCode("final"); });
+    codeInput.focus();
+    window.scrollTo(0, 0);
+  }
+
+  // Already solved (Android's re-tap): the certificate is ready, or
+  // the student is in the cert sheet, or nothing is missing at all.
+  // The name is dropped when the status carries none (an unknown code
+  // never reaches here — it has everything missing, so it is locked).
+  function showFinalSolved(gate) {
+    current = "final-done";
+    titleEl.textContent = finalExam.title;
+    var msg = gate.name ?
+      "أحسنت " + gate.name + "! لقد قمت بحل الامتحان النهائي من قبل، ولا يمكن حله مرة أخرى. يمكنك الحصول على شهادتك بالضغط على زر \"الحصول على الشهادة\"." :
+      "لقد قمت بحل الامتحان النهائي من قبل، ولا يمكن حله مرة أخرى. يمكنك الحصول على شهادتك بالضغط على زر \"الحصول على الشهادة\".";
+    view.innerHTML = "<div class='success'><div class='checkCircle'>✓</div>" +
+      "<h2>تم حل الامتحان مسبقاً</h2>" +
+      "<div class='confirm'>" + esc(msg) + "</div>" +
+      "<button class='examBtn' type='button' id='finalReviewBtn'>تصفح الإجابة النموذجية</button>" +
+      "<button class='examBtn' type='button' id='finalCertBtn'>🎓 الحصول على الشهادة</button>" +
+      "<button class='getCodeBtn' type='button' id='finalDone'>رجوع للمستوى</button></div>";
+    document.getElementById("finalReviewBtn").addEventListener("click", function () { showFinalReview(finalExam.level); });
+    document.getElementById("finalCertBtn").addEventListener("click", function () { showCert(); });
+    document.getElementById("finalDone").addEventListener("click", function () { showLevel(finalLevelIndex); });
+    window.scrollTo(0, 0);
+  }
+
+  // Locked (Android's exact message): some lesson exam is still
+  // missing. The name is dropped when the status carries none (an
+  // unknown code has no name at all).
+  function showFinalLocked(gate) {
+    current = "final-done";
+    titleEl.textContent = finalExam.title;
+    var msg = gate.name ?
+      "عفواً " + gate.name + "، يجب حل جميع الامتحانات الخاصة بالمستوى للدخول للامتحان النهائي." :
+      "يجب حل جميع الامتحانات الخاصة بالمستوى للدخول للامتحان النهائي.";
+    view.innerHTML = "<div class='success'>" +
+      "<h2>🔒 الامتحان النهائي مقفل</h2>" +
+      "<div class='confirm'>" + esc(msg) + "</div>" +
+      "<button class='getCodeBtn' type='button' id='finalDone'>رجوع للمستوى</button></div>";
+    document.getElementById("finalDone").addEventListener("click", function () { showLevel(finalLevelIndex); });
+    window.scrollTo(0, 0);
+  }
+
+  function startFinalWizard() {
+    current = "final";
+    titleEl.textContent = finalExam.title;
+    view.innerHTML = "<div class='loader'>جارٍ تحميل الامتحان النهائي…</div>";
+    ExamSubmit.fetchExamQuestions(fetch, finalExam.formId).then(function (scriptQuestions) {
+      finalQuestions = ExamSubmit.mapScriptQuestions(scriptQuestions, []);
+      finalSplit = ExamSubmit.splitFinalExamQuestions(finalQuestions);
+      if (!finalSplit.step1.length || !finalSplit.step3.length) throw new Error("final form shape");
+      renderFinalStep(1);
+    }).catch(function () {
+      view.innerHTML = "<div class='gateCard'><h2>" + esc(finalExam.title) + "</h2>" +
+        "<p class='muted'>⚠️ الامتحان غير متاح حاليًا — اتأكد من النت وحاول تاني.</p>" +
+        "<button class='examBtn' type='button' id='finalRetry'>حاول تاني</button>" +
+        "<button class='getCodeBtn' type='button' id='finalBackLevel'>رجوع للمستوى</button></div>";
+      document.getElementById("finalRetry").addEventListener("click", startFinalWizard);
+      document.getElementById("finalBackLevel").addEventListener("click", function () { showLevel(finalLevelIndex); });
+    });
+  }
+
+  function finalStepQuestion(kind) {
+    return (finalSplit.step1 || []).filter(function (q) { return ExamSubmit.classifyFinalQuestion(q.title) === kind; })[0] || null;
+  }
+
+  function renderFinalStep(step) {
+    finalStep = step;
+    current = "final";
+    titleEl.textContent = finalExam.title;
+    backBtn.style.display = "";
+    if (tg && tg.BackButton) { try { tg.BackButton.show(); } catch (e) {} }
+    var qs = step === 1 ? finalSplit.step1 : step === 2 ? finalSplit.step2 : finalSplit.step3;
+    var stepLabel = step === 1 ? "الخطوة 1 من 3 · التحقق" : step === 2 ? "الخطوة 2 من 3 · بياناتك" : "الخطوة 3 من 3 · أسئلة الامتحان";
+    var btnLabel = step === 1 ? "تحقق" : step === 2 ? "بدء الامتحان" : "إنهاء وإرسال الامتحان";
+    var total = qs.filter(function (q) { return q.entryId !== null; }).length;
+    var n = 0;
+    var body = qs.map(function (q) {
+      if (q.entryId !== null) n++;
+      return renderQuestion(q, q.entryId === null ? null : n);
+    }).join("");
+    if (step === 2) body += finalPhotoHtml();
+    examQuestions = qs; // so the progress bar + collectExamAnswers see this step's questions
+    view.innerHTML = "<div class='examHead'><span class='stepPill'>" + stepLabel + "</span>" +
+      "<div class='examHeadTitle'>" + esc(finalExam.title) + "</div>" +
+      (finalName ? "<div class='examHeadLabel'>أهلاً، " + esc(finalName) + "</div>" : "") +
+      "<div class='progress'><div class='progressBar' id='examProgressBar'></div></div>" +
+      "<div class='muted' id='examProgressText'>أجبت على 0 من " + total + " أسئلة</div></div>" +
+      "<form id='examForm' novalidate>" + body +
+      "<div class='submitBar'><button class='examBtn' type='submit' id='finalNext'>" + btnLabel + "</button>" +
+      "<div class='qErr' id='finalStepErr' style='display:none'></div></div></form>";
+    var formEl = document.getElementById("examForm");
+    if (step === 1) {
+      // The code field comes pre-filled with the gate code (Android
+      // pre-fills it from the logged-in code); the password field is a
+      // plain text input, not a numeric one.
+      var codeQ = finalStepQuestion("code");
+      if (codeQ && codeQ.entryId !== null) {
+        var codeEl = formEl.querySelector("[data-entry='" + codeQ.entryId + "']");
+        if (codeEl) codeEl.value = finalCode || "";
+      }
+      var passQ = finalStepQuestion("password");
+      if (passQ && passQ.entryId !== null) {
+        var passEl = formEl.querySelector("[data-entry='" + passQ.entryId + "']");
+        if (passEl) passEl.removeAttribute("inputmode");
+      }
+      // Live name as the code is typed (Android shows the name with a
+      // green check as the code is entered).
+      if (codeQ && codeQ.entryId !== null) bindFinalCodeName(formEl, codeQ);
+    }
+    if (step === 2) bindFinalPhoto();
+    formEl.addEventListener("input", updateProgress);
+    formEl.addEventListener("change", updateProgress);
+    formEl.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      if (step === 1) verifyFinalStep1(formEl);
+      else if (step === 2) validateFinalStep2(formEl);
+      else submitFinalExam(formEl);
+    });
+    updateProgress();
+    window.scrollTo(0, 0);
+  }
+
+  function bindFinalCodeName(formEl, codeQ) {
+    var codeEl = formEl.querySelector("[data-entry='" + codeQ.entryId + "']");
+    if (!codeEl) return;
+    var errEl = formEl.querySelector("[data-err='" + codeQ.entryId + "']");
+    var timer = null;
+    codeEl.addEventListener("input", function () {
+      var code = codeEl.value.trim();
+      if (timer) clearTimeout(timer);
+      if (!/^\d{7,}$/.test(code)) return;
+      timer = setTimeout(function () {
+        fetch("/checkcode?code=" + encodeURIComponent(code))
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (data && data.name && errEl) {
+              errEl.textContent = "✓ " + data.name;
+              errEl.style.display = "block";
+              errEl.style.color = "green";
+            }
+          }).catch(function () {});
+      }, 400);
+    });
+  }
+
+  // Step 2's optional personal photo (Android: "أضف صورتك الشخصية لو
+  // حابب تظهر في الشهادة (اختياري)"). The file is read as RAW base64
+  // (no resize, no data-URL prefix), exactly like Android's pickPhoto;
+  // the script strips a prefix if one is present.
+  function finalPhotoHtml() {
+    return "<div class='photoPick' id='finalPhotoPick'>" +
+      "<div id='finalPhotoLabel'>📷 أضف صورتك الشخصية لو حابب تظهر في الشهادة (اختياري)</div>" +
+      "<input type='file' id='finalPhotoInput' accept='image/*' style='display:none'>" +
+      "</div>";
+  }
+
+  function bindFinalPhoto() {
+    var pick = document.getElementById("finalPhotoPick");
+    var input = document.getElementById("finalPhotoInput");
+    var label = document.getElementById("finalPhotoLabel");
+    if (!pick || !input || !label) return;
+    pick.addEventListener("click", function () { input.click(); });
+    input.addEventListener("change", function () {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        var dataUrl = String(reader.result || "");
+        finalPhotoData = dataUrl.indexOf(",") !== -1 ? dataUrl.slice(dataUrl.indexOf(",") + 1) : dataUrl;
+        label.innerHTML = "";
+        var img = document.createElement("img");
+        img.src = dataUrl;
+        img.alt = "صورتك الشخصية";
+        label.appendChild(img);
+        var cap = document.createElement("div");
+        cap.textContent = "✓ صورتك جاهزة — اضغط تاني عشان تغيّرها";
+        label.appendChild(cap);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Step 1: Android's handleUnlockFinalExam — the code must be in the
+  // codes list AND the password in the passwords list, checked
+  // independently, with Android's exact messages.
+  function verifyFinalStep1(formEl) {
+    var codeQ = finalStepQuestion("code");
+    var passQ = finalStepQuestion("password");
+    var collected = collectExamAnswers(formEl, finalSplit.step1, { codeTitle: codeQ ? codeQ.title : null, codeAnswer: finalCode || "" });
+    var errEl = document.getElementById("finalStepErr");
+    if (collected.firstBad) { collected.firstBad.scrollIntoView({ block: "center" }); return; }
+    var code = collected.codeAnswer || "";
+    var pass = passQ ? (collected.answersByTitle[passQ.title] || "") : "";
+    var btn = document.getElementById("finalNext");
+    btn.disabled = true;
+    btn.textContent = "جارٍ التحقق…";
+    ExamSubmit.fetchFinalExamCredentials(fetch, finalExam.level).then(function (creds) {
+      var verdict = ExamSubmit.verifyFinalCredentials(creds, code, pass);
+      if (verdict.ok) {
+        finalCode = code;
+        mergeFinalAnswers(collected.answersByTitle);
+        renderFinalStep(2);
+        return;
+      }
+      errEl.textContent = verdict.error;
+      errEl.style.display = "block";
+      btn.disabled = false;
+      btn.textContent = "تحقق";
+      errEl.scrollIntoView({ block: "center" });
+    }).catch(function () {
+      errEl.textContent = "تعذّر التحقق دلوقتي — اتأكد من النت وحاول تاني.";
+      errEl.style.display = "block";
+      btn.disabled = false;
+      btn.textContent = "تحقق";
+    });
+  }
+
+  // Step 2: Android's handleNextToExamQuestions — every personal field
+  // filled (the required check in collectExamAnswers enforces it), and
+  // a valid email if the form has an email field (neither live final
+  // form has one — the check stays for the form's own fields).
+  function validateFinalStep2(formEl) {
+    var collected = collectExamAnswers(formEl, finalSplit.step2, {});
+    var errEl = document.getElementById("finalStepErr");
+    if (collected.firstBad) { collected.firstBad.scrollIntoView({ block: "center" }); return; }
+    var emailQ = (finalSplit.step2 || []).filter(function (q) {
+      return ExamSubmit.classifyFinalQuestion(q.title) === "personal" && /email|بريد/i.test(q.title);
+    })[0] || null;
+    if (emailQ) {
+      var email = collected.answersByTitle[emailQ.title] || "";
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        errEl.textContent = "يرجى إدخال بريد إلكتروني صحيح.";
+        errEl.style.display = "block";
+        return;
+      }
+    }
+    mergeFinalAnswers(collected.answersByTitle);
+    renderFinalStep(3);
+  }
+
+  // Step 3: the same submitExam path as lesson exams — local score,
+  // the central script appends the row (the script's radical override
+  // routes finals to Sheet1 / quiz4; the target fields are also sent,
+  // like Android's mockItem). On success the review is cached under
+  // Android's exact localStorage key, and the success screen carries
+  // Android's "after three hours" line.
+  function submitFinalExam(formEl) {
+    var collected = collectExamAnswers(formEl, finalSplit.step3, {});
+    if (collected.firstBad) { collected.firstBad.scrollIntoView({ block: "center" }); return; }
+    mergeFinalAnswers(collected.answersByTitle);
+    var answers = Object.keys(finalAnswers).map(function (t) { return { title: t, answer: finalAnswers[t] }; });
+    var score = ExamSubmit.computeLocalScore(finalQuestions, finalAnswers);
+    var btn = document.getElementById("finalNext");
+    btn.disabled = true;
+    btn.textContent = "جارٍ الإرسال…";
+    var submission = ExamSubmit.buildExamSubmission({
+      code: finalCode,
+      examUrl: ExamSubmit.examViewformUrl(finalExam.formId),
+      answers: answers,
+      localScoreText: score.text,
+      level: finalExam.level,
+      photoData: finalPhotoData || undefined,
+      targetSheetUrl: finalExam.targetSheetUrl,
+      targetSheetName: finalExam.targetSheetName,
+    });
+    ExamSubmit.postExamSubmission(fetch, submission).then(function (outcome) {
+      if (outcome.kind === "success") {
+        var review = ExamSubmit.buildFinalReview(finalQuestions, finalAnswers, score.text);
+        saveFinalReview(finalExam.level, { title: finalExam.title, level: finalExam.level, review: review });
+        current = "final-done";
+        view.innerHTML = "<div class='success'><div class='checkCircle'>✓</div>" +
+          "<h2>تم إرسال إجابتك</h2>" +
+          "<div class='scoreLine'>درجتك: " + esc(score.text) + "</div>" +
+          "<div class='confirm'>لقد أنهيت الامتحان النهائي من " + esc(finalExam.level === "2" ? "المستوى الثاني" : "المستوى الأول") + "، يمكنك استخراج شهادتك بعد ثلاث ساعات من الآن 😍🥳🎓</div>" +
+          "<button class='examBtn' type='button' id='finalReviewBtn'>تصفح الإجابة النموذجية</button>" +
+          "<button class='getCodeBtn' type='button' id='finalDone'>رجوع للمستوى</button></div>";
+        document.getElementById("finalReviewBtn").addEventListener("click", function () { showFinalReview(finalExam.level); });
+        document.getElementById("finalDone").addEventListener("click", function () { showLevel(finalLevelIndex); });
+        window.scrollTo(0, 0);
+        return;
+      }
+      if (outcome.kind === "already") {
+        current = "final-done";
+        view.innerHTML = "<div class='success'><div class='checkCircle'>✓</div>" +
+          "<h2>تم إرسال إجابتك من قبل</h2>" +
+          "<div class='confirm'>" + esc(outcome.message || "لقد قمت بحل هذا الامتحان مسبقاً") + "</div>" +
+          "<button class='getCodeBtn' type='button' id='finalDone'>رجوع للمستوى</button></div>";
+        document.getElementById("finalDone").addEventListener("click", function () { showLevel(finalLevelIndex); });
+        window.scrollTo(0, 0);
+        return;
+      }
+      throw new Error(outcome.message || "submit failed");
+    }).catch(function () {
+      // Any failure: the form and everything typed stay in place, and
+      // NO success is shown.
+      btn.disabled = false;
+      btn.textContent = "إنهاء وإرسال الامتحان";
+      var errEl = document.getElementById("finalStepErr");
+      if (errEl) { errEl.textContent = "تعذّر الإرسال — اتأكد من النت وحاول تاني."; errEl.style.display = "block"; }
+      window.scrollTo(0, 0);
+    });
+  }
+
+  // The model-answer review (Android's "تصفح الإجابة النموذجية"): the
+  // correct pick is green, the student's own wrong pick is red. Built
+  // from the answer key in memory + the student's answers at submit
+  // time, and cached on this device; a re-tap with no cache shows
+  // Android's "not found on this device" line.
+  function showFinalReview(level) {
+    var cached = loadFinalReview(level);
+    current = "final-review";
+    titleEl.textContent = "الإجابة النموذجية";
+    if (!cached || !cached.review || !cached.review.items) {
+      view.innerHTML = "<div class='gateCard'><h2>الإجابة النموذجية</h2>" +
+        "<p class='muted'>لم يتم العثور على الإجابات النموذجية لهذا الامتحان على هذا الجهاز.</p>" +
+        "<button class='examBtn' type='button' id='finalReviewBack'>رجوع</button></div>";
+      document.getElementById("finalReviewBack").addEventListener("click", function () { showLevel(finalLevelIndex); });
+      window.scrollTo(0, 0);
+      return;
+    }
+    var html = "<div class='examHead'><div class='examHeadTitle'>الإجابة النموذجية</div>" +
+      "<div class='examHeadLabel'>" + esc(cached.title || "") + (cached.review.scoreText ? " · درجتك: " + esc(cached.review.scoreText) : "") + "</div></div>";
+    cached.review.items.forEach(function (item, i) {
+      html += "<div class='qCard'><div class='qTop'><span class='qNum'>" + arabicNum(i + 1) + "</span><span class='qTitle'>" + esc(item.title) + "</span></div>";
+      if (item.type === 2 || item.type === 3) {
+        (item.choices || []).forEach(function (choice) {
+          var isCorrect = (item.correctValue || "").split(", ").indexOf(choice) !== -1;
+          var isMine = (item.userAnswer || "").split(", ").indexOf(choice) !== -1;
+          var cls = isCorrect ? "reviewCorrect" : (isMine ? "reviewWrong" : "");
+          var mark = isCorrect ? " ✓" : (isMine ? " ✗" : "");
+          html += "<div class='" + cls + "'>" + esc(choice) + mark + "</div>";
+        });
+      } else {
+        html += "<div class='reviewNote'>إجابتك: " + esc(item.userAnswer || "—") + "</div>" +
+          "<div class='reviewNote'>الإجابة الصحيحة: " + esc(item.correctValue || "—") + "</div>";
+      }
+      html += "</div>";
+    });
+    html += "<button class='examBtn' type='button' id='finalReviewBack'>رجوع</button>";
+    view.innerHTML = html;
+    document.getElementById("finalReviewBack").addEventListener("click", function () { showLevel(finalLevelIndex); });
+    window.scrollTo(0, 0);
   }
 
   showHome();

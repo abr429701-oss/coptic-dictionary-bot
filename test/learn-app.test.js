@@ -161,6 +161,30 @@ test("learn-app: index.html renders the exam in-app and submits through the Apps
   assert.ok(appHtml.includes("أدخل الرقم الكودي"), "gate title");
   assert.ok(appHtml.includes("دخول الامتحان"), "gate entry button");
   assert.ok(appHtml.includes("examCodeEntryId"), "verified code submitted as its answer");
+  // Final exam (2026-11-30): Android's الامتحان النهائي as a 3-step
+  // wizard — the gold button in each level view, a code prompt + a
+  // server-side certificate-status gate, step 1 code+password check,
+  // step 2 personal info + optional photo, step 3 the questions, and a
+  // model-answer review cached on the device.
+  assert.ok(appHtml.includes("data-final"), "final-exam button is wired in the level view");
+  // The button label comes from the module at runtime (esc(fin.title)),
+  // so the exact wording is asserted on the module, not the page source.
+  assert.ok(examSubmitJs.includes("الامتحان النهائي المستوى الأول"), "L1 final button label (the bots' exact wording)");
+  assert.ok(examSubmitJs.includes("الامتحان النهائي المستوى الثاني"), "L2 final button label");
+  assert.ok(appHtml.includes("openFinalExam"), "final-exam entry function");
+  assert.ok(appHtml.includes("renderFinalStep"), "3-step wizard renderer");
+  assert.ok(appHtml.includes("fetchFinalExamCredentials"), "step 1 calls the module's credential fetch");
+  assert.ok(appHtml.includes("fetchCertStatus"), "the gate calls the module's certificate-status fetch");
+  assert.ok(examSubmitJs.includes("getFinalExamCredentials"), "step-1 password check fetches the credentials lists");
+  assert.ok(examSubmitJs.includes("getCertificateFullStatus"), "the gate checks the certificate status server-side");
+  assert.ok(appHtml.includes("الامتحان النهائي مقفل"), "the locked gate message");
+  assert.ok(appHtml.includes("تم حل الامتحان مسبقاً"), "the already-solved screen");
+  assert.ok(appHtml.includes("@exam_review_"), "the model-answer review is cached under Android's key");
+  assert.ok(appHtml.includes("photoData"), "the optional personal photo travels as photoData");
+  assert.ok(appHtml.includes("بعد ثلاث ساعات من الآن"), "success screen carries Android's three-hours line");
+  assert.ok(examSubmitJs.includes("FINAL_EXAMS"), "the module carries the final-exam forms and routing");
+  assert.ok(examSubmitJs.includes("evaluateFinalGate"), "the gate logic lives in the module");
+  assert.ok(examSubmitJs.includes("verifyFinalCredentials"), "the step-1 check lives in the module");
   // Name greeting (2026-11-13): after a correct code the student is
   // greeted by the name attached to that code, then headed into the exam.
   assert.ok(appHtml.includes("enterWithGreeting"), "greeting step after a correct code");

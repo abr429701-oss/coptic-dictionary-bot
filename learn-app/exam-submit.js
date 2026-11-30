@@ -91,12 +91,17 @@
   }
 
   // The submission the Android app sends — same field names, same
-  // meanings. targetSheetUrl/targetSheetName are NOT sent: the web
-  // app's lessons.json does not carry them, and the script's method 1
-  // (form_destination) finds the Form's linked sheet from examUrl
-  // alone. No photoData: the web app has no photo step.
+  // meanings. targetSheetUrl/targetSheetName are NOT sent for lesson
+  // exams: the web app's lessons.json does not carry them, and the
+  // script's method 1 (form_destination) finds the Form's linked sheet
+  // from examUrl alone. For FINAL exams they ARE sent (Android's
+  // mockItem carries them, and the script's radical override routes
+  // finals by them). photoData is sent only for final exams (the
+  // optional personal photo, raw base64 with no data-URL prefix —
+  // Android reads the picked file as raw base64, and the script strips
+  // a "," prefix if one is present).
   function buildExamSubmission(opts) {
-    return {
+    var sub = {
       action: "submitExam",
       submissionId: String(Date.now()) + "_" + opts.code,
       examUrl: opts.examUrl,
@@ -105,6 +110,181 @@
       localScore: opts.localScoreText || "N/A",
       level: opts.level || "",
     };
+    if (opts.photoData) sub.photoData = opts.photoData;
+    if (opts.targetSheetUrl) sub.targetSheetUrl = opts.targetSheetUrl;
+    if (opts.targetSheetName) sub.targetSheetName = opts.targetSheetName;
+    return sub;
+  }
+
+  // Final exams (الامتحان النهائي), Android's exact forms and routing:
+  // the form URLs are the ones hardcoded in the Android app
+  // (LearnCopticScreen.tsx openExam/mockItem), and the target sheets
+  // are the ones the script's radical override forces for finals
+  // (learn-coptic.gs handleSubmitExam): L1 final -> spreadsheet
+  // 1V3N16W... tab Sheet1; L2 final -> the unified L2 sheet tab quiz4.
+  // The bots' is.gd links (bAORp1 / KJUjDl) point at two OTHER Apps
+  // Script pages (a code-check gateway that opens the form) — the app
+  // does not need them: it has its own code gate and wizard.
+  var FINAL_EXAMS = {
+    "1": {
+      formId: "1GMgQMa2vFvyQ50Z5fwTwAZUgjaN7vzuqQ4cMIkmAbe8",
+      title: "الامتحان النهائي المستوى الأول",
+      level: "1",
+      targetSheetUrl: "https://docs.google.com/spreadsheets/d/1V3N16W3523NQUQnLUq-a7_YPr9L-7lkHJq_AUefATcI/edit",
+      targetSheetName: "Sheet1",
+    },
+    "2": {
+      formId: "1RBY4P8_uBF9wyIf_yB3z8z8-6xceI7kbBbNkgU7Chgo",
+      title: "الامتحان النهائي المستوى الثاني",
+      level: "2",
+      targetSheetUrl: "https://docs.google.com/spreadsheets/d/1w9bJFNZjyDf6NHl5b20fEN3Gh72vA4ZoF48sdh6FYRk/edit",
+      targetSheetName: "quiz4",
+    },
+  };
+
+  // The final-exam 3-step wizard splits the form's own questions by
+  // FIELD TYPE, exactly like the Android app (LearnCopticScreen.tsx
+  // renderExamContent, same title rules): step 1 = code + password
+  // only; step 2 = personal-info fields only; step 3 = the actual
+  // exam questions only. The badge labels are Android's too:
+  // code -> "التحقق", name/personal -> "بيانات", password -> "أمان",
+  // anything else -> "ســــؤال".
+  function classifyFinalQuestion(title) {
+    var t = String(title || "");
+    var lower = t.toLowerCase();
+    if (t.indexOf("كود") !== -1 || lower.indexOf("code") !== -1) return "code";
+    if (t.indexOf("سر") !== -1 || t.indexOf("باسورد") !== -1 || lower.indexOf("password") !== -1) return "password";
+    if (t === "الاسم" || t.indexOf("الاسم ثلاثي") !== -1 || t.indexOf("اسم الطالب") !== -1 || t.indexOf("الاسم بالكامل") !== -1) return "personal";
+    if (t.indexOf("محافظة") !== -1 || t.indexOf("دولة") !== -1 || t.indexOf("الدولة") !== -1 ||
+      t.indexOf("سن") !== -1 || t.indexOf("عمر") !== -1 || t.indexOf("مستوى") !== -1 || t.indexOf("مستواك") !== -1 ||
+      t.indexOf("رسالة") !== -1 || t.indexOf("دعم") !== -1 || t.indexOf("تشجيع") !== -1 ||
+      lower.indexOf("email") !== -1 || t.indexOf("بريد") !== -1 || t.indexOf("عنوان البريد الإلكتروني") !== -1) return "personal";
+    return "question";
+  }
+
+  function finalQuestionBadge(title) {
+    var kind = classifyFinalQuestion(title);
+    if (kind === "code") return "التحقق";
+    if (kind === "password") return "أمان";
+    if (kind === "personal") return "بيانات";
+    return "ســــؤال";
+  }
+
+  function splitFinalExamQuestions(mappedQuestions) {
+    var step1 = [], step2 = [], step3 = [];
+    (mappedQuestions || []).forEach(function (q) {
+      var kind = classifyFinalQuestion(q.title);
+      if (kind === "code" || kind === "password") step1.push(q);
+      else if (kind === "personal") step2.push(q);
+      else step3.push(q);
+    });
+    return { step1: step1, step2: step2, step3: step3 };
+  }
+
+  // Step-1 verification, Android's handleUnlockFinalExam verbatim: the
+  // code must be in the codes list AND the password in the passwords
+  // list — checked INDEPENDENTLY (not as a pair), by exact string or by
+  // numeric equality. No admin-000 bypass here: in Android the bypass
+  // also requires isAdminMode, and the web app has no admin mode, so
+  // the condition can never be true.
+  function verifyFinalCredentials(creds, code, password) {
+    var inputCode = String(code == null ? "" : code).trim();
+    var inputPass = String(password == null ? "" : password).trim();
+    if (!inputCode || !inputPass) return { ok: false, error: "يرجى إدخال الرقم الكودي وكلمة السر." };
+    if (!creds || creds.error) return { ok: false, error: (creds && creds.error) || "" };
+    var foundCode = false, foundPassword = false;
+    (creds.codes || []).forEach(function (k) {
+      var kStr = String(k).trim();
+      if (kStr === inputCode) foundCode = true;
+      var kNum = Number(kStr), inputNum = Number(inputCode);
+      if (!isNaN(kNum) && !isNaN(inputNum) && kNum === inputNum) foundCode = true;
+    });
+    (creds.passwords || []).forEach(function (v) {
+      var vStr = String(v).trim();
+      if (vStr === inputPass) foundPassword = true;
+      var vNum = Number(vStr), inputPassNum = Number(inputPass);
+      if (!isNaN(vNum) && !isNaN(inputPassNum) && vNum === inputPassNum) foundPassword = true;
+    });
+    if (foundCode && foundPassword) return { ok: true, error: "" };
+    if (!foundCode) return { ok: false, error: "الرقم الكودي غير مصرح له أو غير موجود." };
+    return { ok: false, error: "كلمة السر غير صحيحة." };
+  }
+
+  function fetchFinalExamCredentials(fetchFn, level) {
+    return fetchFn(LEARN_SCRIPT_URL + "?action=getFinalExamCredentials&level=" + encodeURIComponent(level))
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data || data.error || !Array.isArray(data.codes) || !Array.isArray(data.passwords)) throw new Error("no credentials");
+        return data;
+      });
+  }
+
+  // Certificate status for one code+level: {success, isEligible, name,
+  // certificateUrl?, statusMessage?, missingLessons?}. The Android app
+  // uses it for the certificate lookup; the web app uses it for the
+  // final-exam GATE (the app has no on-device submitted list, so the
+  // FINAL tab — the same source the certificate flow reads — is the
+  // honest server-side check).
+  function fetchCertStatus(fetchFn, code, level) {
+    return fetchFn(LEARN_SCRIPT_URL + "?action=getCertificateFullStatus&code=" + encodeURIComponent(code) + "&level=" + encodeURIComponent(level))
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data || typeof data !== "object" || data.success === false) throw new Error("no cert status");
+        return data;
+      });
+  }
+
+  // The FINAL tab's missing-exam labels, verified live 2026-11-30 with
+  // the test code 44502222: L1's final-exam entry is literally
+  // "الامتحان النهائي"; L2's final exam is the 4th column pair
+  // ("الرقم الكودي للامتحان الرابع") so its stripped label is
+  // "للامتحان الرابع".
+  var FINAL_EXAM_MISSING_LABEL = { "1": "الامتحان النهائي", "2": "للامتحان الرابع" };
+
+  // The final-exam gate, from the certificate status. Android's gate is
+  // "the last lesson exam is submitted" (local list); the web app's
+  // equivalent is "no LESSON exam is missing" (server-side FINAL tab):
+  // solved -> the certificate is ready, or the student is in the cert
+  // sheet with the certificate still being extracted, or nothing at all
+  // is missing (every exam including the final is recorded); open ->
+  // the only missing exam is the final itself; locked -> some lesson
+  // exam is still missing. The script's already_submitted dedup is the
+  // backstop for any race between the check and the submit.
+  function evaluateFinalGate(status, level) {
+    if (!status || typeof status !== "object") return { state: "error", name: "", missing: [] };
+    var name = status.name || "";
+    if (status.certificateUrl) return { state: "solved", name: name, missing: [] };
+    if (status.statusMessage) return { state: "solved", name: name, missing: [] };
+    var missing = status.missingLessons || [];
+    if (missing.length === 0) return { state: "solved", name: name, missing: [] };
+    var finalLabel = FINAL_EXAM_MISSING_LABEL[String(level)] || "";
+    var lessonMissing = missing.filter(function (m) { return m !== finalLabel; });
+    if (lessonMissing.length > 0) return { state: "locked", name: name, missing: lessonMissing };
+    return { state: "open", name: name, missing: [] };
+  }
+
+  // The model-answer review (Android's "تصفح الإجابة النموذجية"): every
+  // scored question with the correct value, the student's answer, and
+  // whether they match. Checkbox answers compare order-insensitively
+  // (normalizeAnswer sorts both sides), exactly like the score.
+  function buildFinalReview(questions, answersByTitle, scoreText) {
+    var items = [];
+    (questions || []).forEach(function (q) {
+      if (!((q.points || 0) > 0)) return;
+      var ans = answersByTitle ? answersByTitle[q.title] : undefined;
+      var user = ans === undefined || ans === null ? "" : String(ans);
+      var correct = q.correctValue == null ? "" : String(q.correctValue);
+      items.push({
+        title: q.title,
+        type: q.type,
+        choices: Array.isArray(q.options) ? q.options.slice() : null,
+        correctValue: correct,
+        points: q.points || 0,
+        userAnswer: user,
+        isCorrect: user !== "" && normalizeAnswer(user) === normalizeAnswer(correct),
+      });
+    });
+    return { scoreText: scoreText || "", items: items };
   }
 
   // Map the script's submit reply to what the app shows. The success
@@ -149,5 +329,15 @@
     examSubmitOutcome: examSubmitOutcome,
     fetchExamQuestions: fetchExamQuestions,
     postExamSubmission: postExamSubmission,
+    FINAL_EXAMS: FINAL_EXAMS,
+    classifyFinalQuestion: classifyFinalQuestion,
+    finalQuestionBadge: finalQuestionBadge,
+    splitFinalExamQuestions: splitFinalExamQuestions,
+    verifyFinalCredentials: verifyFinalCredentials,
+    fetchFinalExamCredentials: fetchFinalExamCredentials,
+    fetchCertStatus: fetchCertStatus,
+    FINAL_EXAM_MISSING_LABEL: FINAL_EXAM_MISSING_LABEL,
+    evaluateFinalGate: evaluateFinalGate,
+    buildFinalReview: buildFinalReview,
   };
 });
