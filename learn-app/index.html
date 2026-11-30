@@ -771,6 +771,88 @@
     return chips.map(function (c) { return "<span class='chip'>" + c + "</span>"; }).join("");
   }
 
+  // Deep links (2026-11-30): hash routes so a link opens the app at a
+  // specific place instead of the home screen — e.g.
+  // #/lesson/m_learn_l1_03 opens Level 1 Lesson 1, #/final/1 opens the
+  // Level 1 final-exam gate, #/level/2 opens Level 2. The fragment never
+  // reaches the server, so no server change is needed: the Worker serves
+  // the same HTML for every /learn-app/ URL and the app routes on the
+  // client. An unknown route (or an unknown lesson id) falls back to
+  // home, never a blank screen.
+  // -- DEEP-LINK ROUTER (pure functions; extracted by test/learn-app-deep-links.test.js) --
+  function parseRoute(hash) {
+    var raw = String(hash || "").replace(/^#\/?/, "");
+    if (!raw) return { kind: "home" };
+    var parts = raw.split("/");
+    if (parts[0] === "level" && parts.length === 2 && (parts[1] === "1" || parts[1] === "2")) {
+      return { kind: "level", level: Number(parts[1]) };
+    }
+    if (parts[0] === "final" && parts.length === 2 && (parts[1] === "1" || parts[1] === "2")) {
+      return { kind: "final", level: Number(parts[1]) };
+    }
+    if (parts[0] === "lesson" && parts.length === 2 && parts[1]) {
+      try { return { kind: "lesson", lessonId: decodeURIComponent(parts[1]) }; } catch (e) { return { kind: "home" }; }
+    }
+    return { kind: "home" };
+  }
+  function routeHash(route) {
+    if (!route) return "";
+    if (route.kind === "level") return "#/level/" + route.level;
+    if (route.kind === "final") return "#/final/" + route.level;
+    if (route.kind === "lesson") return "#/lesson/" + encodeURIComponent(route.lessonId);
+    return "";
+  }
+  // -- /DEEP-LINK ROUTER --
+  // Keep the address bar on the screen the user is looking at, so any
+  // screen's link is copyable/shareable. pushState (not location.hash)
+  // writes the fragment WITHOUT firing hashchange, so an in-app tap
+  // does not re-route itself; a real hashchange (browser Back/forward
+  // or a pasted link) is the only thing that routes. `replace` is for
+  // corrections (unknown route/id): it rewrites the URL in place
+  // instead of adding a history entry the user could go Back into.
+  function syncHash(route, replace) {
+    var hash = routeHash(route);
+    if (window.location.hash === hash) return;
+    var target = hash || (window.location.pathname + window.location.search);
+    try {
+      if (replace) window.history.replaceState(null, "", target);
+      else window.history.pushState(null, "", target);
+    } catch (e) { /* history API unavailable (old webview): the app still works, the URL just stays put */ }
+  }
+  // Route the app to a parsed deep link. Lesson/level routes need the
+  // lesson data first (findLesson/showLevel read `lessons`); the final
+  // exam needs none — openFinalExam goes through the same code prompt +
+  // server-side gate as the in-app trophy button, never around it.
+  // Returns a promise that settles once the screen is shown.
+  function applyRoute(route) {
+    if (!route || route.kind === "home") {
+      syncHash({ kind: "home" }, true);
+      showHome();
+      return Promise.resolve();
+    }
+    if (route.kind === "final") {
+      openFinalExam(route.level);
+      return Promise.resolve();
+    }
+    return loadLessons().then(function () {
+      if (route.kind === "level") {
+        if (!(lessons.levels || [])[route.level - 1]) { applyRoute({ kind: "home" }); return; }
+        showLevel(route.level - 1);
+        return;
+      }
+      if (route.kind === "lesson") {
+        if (!findLesson(route.lessonId)) { applyRoute({ kind: "home" }); return; }
+        showLesson(route.lessonId);
+        return;
+      }
+      applyRoute({ kind: "home" });
+    }).catch(function () {
+      // Lessons failed to load (offline): home shows the same error it
+      // always shows, and the bad fragment is cleared in place.
+      applyRoute({ kind: "home" });
+    });
+  }
+
   function showHome() {
     current = null;
     currentLevel = null;
@@ -778,6 +860,7 @@
     examCode = null;
     examCodeEntryId = null;
     examQuestions = null;
+    syncHash({ kind: "home" });
     titleEl.textContent = "القاموس القبطي";
     backBtn.style.display = "none";
     if (tg && tg.BackButton) { try { tg.BackButton.hide(); } catch (e) {} }
@@ -834,6 +917,7 @@
     examCode = null;
     examCodeEntryId = null;
     examQuestions = null;
+    syncHash({ kind: "level", level: li + 1 });
     titleEl.textContent = level.title;
     backBtn.style.display = "";
     if (tg && tg.BackButton) { try { tg.BackButton.show(); } catch (e) {} }
@@ -1013,6 +1097,7 @@
     examCodeEntryId = null;
     examQuestions = null;
     oralQuizLesson = null;
+    syncHash({ kind: "lesson", lessonId: id });
     titleEl.textContent = lesson.title;
     backBtn.style.display = "";
     if (tg && tg.BackButton) { try { tg.BackButton.show(); } catch (e) {} }
@@ -2069,6 +2154,7 @@
     finalQuestions = null;
     finalSplit = null;
     finalGateError = "";
+    syncHash({ kind: "final", level: levelNum });
     renderFinalGate();
   }
 
@@ -2473,7 +2559,16 @@
     window.scrollTo(0, 0);
   }
 
-  showHome();
+  // Browser Back/forward — or a link pasted into the address bar —
+  // changes only the fragment: route it the same way as a fresh load.
+  // pushState navigation never fires this, so there is no loop.
+  window.addEventListener("hashchange", function () {
+    applyRoute(parseRoute(window.location.hash || ""));
+  });
+
+  // Boot: a deep link lands on its screen (after the lesson data loads
+  // when the route needs it); no hash, or an unknown one, is home.
+  applyRoute(parseRoute(window.location.hash || ""));
 })();
 </script>
 </body>
