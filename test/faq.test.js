@@ -22,12 +22,27 @@ const I_DOWNLOAD = "download";
 const I_CERT = "certificate";
 const I_KEYBOARD = "keyboard";
 const I_NAME = "name";
+const I_ORALQUIZ = "oralQuiz";
+const I_ELECTRONICEXAM = "electronicExam";
+const I_CODEERROR = "codeError";
 
 const answerOf = (text) => matchFaq(text)?.answer ?? null;
 const idOf = (text) => matchFaq(text)?.id ?? null;
 
-test("FAQ direct entry: only A8 is a text answer; level choices carry no pointer", () => {
+test("FAQ direct entry: A8 and the code-error reply are the text answers; level choices carry no pointer", () => {
   assert.equal(A8, "الخاصية دي غير متاحة");
+  // Code error in the exam (user 4 Dec ~07:09, Telegram link ~07:15):
+  // his exact words, then the link VERBATIM on the next line. Telegram
+  // gets https://telegram.me/Abraam55 — the facebook.com/ebram55 link
+  // is MESSENGER ONLY and the wa.me link WHATSAPP ONLY; neither may
+  // ever appear in this bot.
+  assert.equal(
+    FAQ_ANSWERS.codeError,
+    "تواصل مع المسؤول لحل مشكلتك\nhttps://telegram.me/Abraam55",
+  );
+  assert.ok(FAQ_ANSWERS.codeError.includes("https://telegram.me/Abraam55"), "Telegram code-error reply carries the Telegram link");
+  assert.ok(!FAQ_ANSWERS.codeError.includes("facebook.com"), "no Messenger link in the Telegram reply");
+  assert.ok(!FAQ_ANSWERS.codeError.includes("wa.me"), "no WhatsApp link in the Telegram reply");
   assert.equal(
     FAQ_CERT_LEVEL_TEXT,
     "اختار المستوى للشهادة:\n1 — المستوى الأول\n2 — المستوى الثاني",
@@ -74,7 +89,9 @@ test("get-code: canonical, fuzzy and paraphrased asks enter the get-code flow", 
   assert.equal(idOf("عايز الرقم الكودي"), "getcode");
   assert.equal(idOf("ازاي اجيب الرقم الكودي؟"), "getcode");
   assert.equal(idOf("إزاى أجيب الرقم الكودى"), "getcode");
-  assert.equal(idOf("الرقم الكودي غلط"), "getcode");
+  // «الرقم الكودي غلط» is an ERROR report, not a code ask — it moved
+  // to the code-error intent (user 4 Dec ~07:09).
+  assert.equal(idOf("الرقم الكودي غلط"), "codeError");
   assert.equal(idOf("الكود بتاعي ضاع"), "getcode");
   assert.equal(idOf("عايز الكود"), "getcode");
   assert.equal(idOf("how do I get code"), "getcode");
@@ -95,6 +112,111 @@ test("learning: wanting to learn or asking pronunciation rules enter the learnin
   assert.equal(idOf("عايز اتعلم القراءة"), "learning");
   assert.equal(idOf("عايز الدرس الاول"), "learning");
   assert.equal(idOf("عايز ادخل الدرس"), "learning");
+});
+
+test("oral quiz: wanting the oral quiz enters the learning level choice", () => {
+  for (const text of [
+    "عايز احل الشفوي", "عايز الشفوي", "حل الشفوي", "عايز اختبار الشفوي",
+    "عايز أمتحن شفوي", "عاوز الشفوي", "بدي امتحن شفوي",
+    "عايز امتحان شفوي", "الامتحان الشفوي",
+  ]) assert.equal(idOf(text), "oralQuiz", text);
+  for (const text of [
+    "I want to take the oral quiz", "oral quiz", "I want the oral exam",
+    "I want to take the oral exam",
+  ]) assert.equal(idOf(text), "oralQuiz", text);
+  for (const text of [
+    "ich möchte die mündliche Prüfung machen", "mündliche Prüfung",
+    "ich will die mündliche Prüfung machen",
+  ]) assert.equal(idOf(text), "oralQuiz", text);
+  for (const text of [
+    "je veux passer l'examen oral", "examen oral",
+  ]) assert.equal(idOf(text), "oralQuiz", text);
+  // «عايز أمتحن شفوي» is the ORAL quiz, not the electronic exam.
+  assert.equal(idOf("عايز أمتحن شفوي"), "oralQuiz");
+  assert.notEqual(idOf("عايز أمتحن شفوي"), "electronicExam");
+  // Typos and missing spaces still land on the oral quiz.
+  assert.equal(idOf("عايزالشفوي"), "oralQuiz");
+  assert.equal(idOf("عايز الشفووي"), "oralQuiz");
+});
+
+test("electronic exam: wanting the (electronic) exam enters the learning level choice", () => {
+  for (const text of [
+    "عايز الامتحان الإلكتروني", "عايز امتحن", "عايز الامتحان",
+    "عايز أمتحن", "الامتحان الإلكتروني", "عاوز امتحن",
+    "بدي امتحن", "محتاج امتحن", "عايز احل الامتحان",
+    "عايز ادخل الامتحان",
+  ]) assert.equal(idOf(text), "electronicExam", text);
+  for (const text of [
+    "I want to take the exam", "electronic exam", "I want the online exam",
+    "I want to take the online exam", "the electronic exam",
+  ]) assert.equal(idOf(text), "electronicExam", text);
+  for (const text of [
+    "ich möchte die Prüfung machen", "elektronische Prüfung",
+    "ich will die Prüfung machen",
+  ]) assert.equal(idOf(text), "electronicExam", text);
+  for (const text of [
+    "je veux passer l'examen", "examen électronique",
+    "je veux passer l'examen électronique",
+  ]) assert.equal(idOf(text), "electronicExam", text);
+  // A missing space still lands on the electronic exam.
+  assert.equal(idOf("عايزامتحن"), "electronicExam");
+});
+
+test("final exam: «الامتحان النهائي» never enters the learning entry", () => {
+  for (const text of [
+    "الامتحان النهائي", "عايز الامتحان النهائي",
+    "عايز امتحن الامتحان النهائي", "final exam",
+    "I want to take the final exam", "the final exam",
+  ]) {
+    assert.equal(matchFaq(text), null, `final exam must stay unmatched: ${text}`);
+    assert.notEqual(idOf(text), "electronicExam");
+    assert.notEqual(idOf(text), "oralQuiz");
+  }
+});
+
+test("no-match: a bare exam/oral/code word alone stays a dictionary search", () => {
+  for (const word of ["امتحان", "الشفوي", "شفوي", "الكود", "exam", "oral"]) {
+    assert.equal(matchFaq(word), null, `bare word must not match: ${word}`);
+  }
+});
+
+test("code error in the exam: error word + code word → the admin-contact reply", () => {
+  for (const text of [
+    "بكتب الرقم الكودي في الامتحان وبيقولي خطأ",
+    "الرقم الكودي خطأ", "الكود غلط في الامتحان", "بيقولي الكود غلط",
+    "كتبت الكود وطلع خطأ", "الامتحان مش قابل الكود", "الكود مرفوض",
+    "الكود مش شغال في الامتحان", "الرقم الكودي غلط",
+  ]) assert.equal(idOf(text), "codeError", text);
+  for (const text of [
+    "I enter the code in the exam and it says error", "the code is wrong",
+    "my code doesn't work in the exam", "invalid code", "my code is wrong",
+  ]) assert.equal(idOf(text), "codeError", text);
+  for (const text of [
+    "ich gebe den Code in der Prüfung ein und es sagt Fehler",
+    "der Code ist falsch", "der Code funktioniert nicht in der Prüfung",
+    "mein Code ist falsch",
+  ]) assert.equal(idOf(text), "codeError", text);
+  for (const text of [
+    "j'entre le code dans l'examen et ça dit erreur",
+    "le code est incorrect", "le code ne fonctionne pas dans l'examen",
+  ]) assert.equal(idOf(text), "codeError", text);
+  // A typo'd code word still lands on the error intent.
+  assert.equal(idOf("الكوود غلط"), "codeError");
+  // The reply rides on the result: his exact words + the Telegram link.
+  assert.deepEqual(matchFaq("الكود غلط في الامتحان"), {
+    id: "codeError",
+    answer: "تواصل مع المسؤول لحل مشكلتك\nhttps://telegram.me/Abraam55",
+  });
+});
+
+test("code error does NOT swallow get-code: no error word → get-code", () => {
+  for (const text of [
+    "عايز الرقم الكودي", "الكود ضاع مني", "نسيت الكود",
+    "الكود مش شغال", "الكود بتاعي ضاع", "عايز الكود",
+    "the code doesn't work", "der Code funktioniert nicht",
+    "mon code est faux", "where is my code", "I forgot my code",
+  ]) assert.equal(idOf(text), "getcode", text);
+  assert.equal(matchFaq("الكود"), null);
 });
 
 test("bot-info: bot-or-person, what it does and its name open the main menu", () => {
@@ -174,7 +296,9 @@ test("phrase expansion: more student phrasings hit the same intents", () => {
   assert.equal(idOf("الكود ضاع مني"), "getcode");
   assert.equal(idOf("نسيت الكود"), "getcode");
   assert.equal(idOf("الكود مش شغال"), "getcode");
-  assert.equal(idOf("بيقولي الكود غلط"), "getcode");
+  // «بيقولي الكود غلط» is an ERROR report, not a code ask — it moved
+  // to the code-error intent (user 4 Dec ~07:09).
+  assert.equal(idOf("بيقولي الكود غلط"), "codeError");
   assert.equal(idOf("عايز رقمي الكودي"), "getcode");
   assert.equal(idOf("عايز استلم الكود"), "getcode");
   // Learning: starting, being taught, wanting the lessons.
@@ -225,6 +349,7 @@ test("no-match: bare single words that could be dictionary lookups pass through"
   for (const word of [
     "ⲁⲃⲏⲧ", "سلام", "تعلم", "اتعلم", "دروس", "كود", "شهاده",
     "كيبورد", "نطق", "بوت", "درس", "مستوي", "hello", "water",
+    "امتحان", "الشفوي",
   ]) {
     assert.equal(matchFaq(word), null, `bare word must not match: ${word}`);
   }
@@ -281,8 +406,11 @@ test("excluded: the exam-gating question gets NO answer", () => {
     matchFaq("انا دخلت اول امتحان مش راضي ادخل الامتحان الثاني"),
     null,
   );
-  assert.equal(matchFaq("فين الامتحان الالكتروني"), null);
-  assert.equal(matchFaq("عايز ادخل الامتحان"), null);
+  // …but a plain exam ask DOES enter the electronic exam now (user
+  // 4 Dec ~07:09): the gating question stays excluded only because it
+  // has no want/verb word next to the exam word.
+  assert.equal(idOf("فين الامتحان الالكتروني"), "electronicExam");
+  assert.equal(idOf("عايز ادخل الامتحان"), "electronicExam");
 });
 
 test("no-match: empty and punctuation-only messages", () => {
@@ -299,6 +427,9 @@ test("FAQ ids are stable per intent", () => {
   assert.equal(idOf("ازاي اخد الشهاده"), "certificate");
   assert.equal(idOf("عايز الكيبورد"), "keyboard");
   assert.equal(idOf("اكتب اسمي بالقبطي"), "name");
+  assert.equal(idOf("عايز الشفوي"), "oralQuiz");
+  assert.equal(idOf("عايز امتحن"), "electronicExam");
+  assert.equal(idOf("الكود غلط في الامتحان"), "codeError");
   assert.equal(idOf("ترجم السلام عليكم"), "translatePhrase");
   assert.equal(idOf("ترجم سلام"), "translateOneWord");
 });
@@ -337,14 +468,14 @@ test("name extraction: the name in the message rides on the result", () => {
 test("multilingual get-code: EN/DE/FR asks enter the get-code flow", () => {
   for (const text of [
     "how do I get the code", "how do I get code", "I forgot my code",
-    "my code is wrong", "where is my code", "the code doesn't work",
+    "where is my code", "the code doesn't work",
     "I lost my code", "I can't remember my code", "I need my code",
     "I didn't receive my code", "HOW DO I GET THE CODE",
   ]) assert.equal(idOf(text), "getcode", text);
   for (const text of [
     "wie bekomme ich den Code", "ich habe meinen Code vergessen",
     "der Code funktioniert nicht", "wo ist mein Code",
-    "ich habe meinen Code verloren", "mein Code ist falsch",
+    "ich habe meinen Code verloren",
     "ich brauche meinen Code", "Wie bekomme ich den code",
   ]) assert.equal(idOf(text), "getcode", text);
   for (const text of [
@@ -681,7 +812,7 @@ test("level-specific asks point to learning", () => {
 });
 
 test("no-match: bare English/German/French words stay dictionary lookups", () => {
-  for (const word of ["grace", "Liebe", "amour", "love", "code", "lesson", "bot"]) {
+  for (const word of ["grace", "Liebe", "amour", "love", "code", "lesson", "bot", "exam", "oral"]) {
     assert.equal(matchFaq(word), null, `bare word must not match: ${word}`);
   }
 });
@@ -976,6 +1107,72 @@ test("worker: a learning question opens the level choice; ٢ opens level 2", asy
   toUser = sendMessagesTo(calls, chatId);
   assert.ok(toUser.length >= 1);
   assert.equal(toUser[0].payload.text, "⚠️ هذه القائمة غير موجودة. أرسل /learnhere لعرض القوائم.");
+});
+
+test("worker: an oral-quiz question opens the level choice; ٢ opens level 2", async () => {
+  const kvEnv = { ...env, USERS: fakeKv() };
+  const calls = [];
+  fakeTelegramApi(calls);
+  const chatId = 9127;
+  await registerTestUser(kvEnv, calls, chatId);
+  calls.length = 0;
+  await worker.fetch(updateRequest({
+    message: { message_id: 3, text: "عايز احل الشفوي", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 3 },
+  }), kvEnv);
+  let toUser = sendMessagesTo(calls, chatId);
+  assert.ok(toUser.length >= 1, "the bot must reply to the user");
+  // Same entry as learning: the level choice, no pointer text.
+  assert.equal(toUser[0].payload.text, FAQ_LEARN_LEVEL_TEXT);
+  assert.equal(toUser[0].payload.reply_markup, undefined, "the level choice is plain text, no buttons");
+  calls.length = 0;
+  await worker.fetch(updateRequest({
+    message: { message_id: 4, text: "٢", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 4 },
+  }), kvEnv);
+  toUser = sendMessagesTo(calls, chatId);
+  assert.ok(toUser.length >= 1);
+  assert.equal(toUser[0].payload.text, "⚠️ هذه القائمة غير موجودة. أرسل /learnhere لعرض القوائم.");
+});
+
+test("worker: an electronic-exam question opens the level choice; 1 opens level 1", async () => {
+  const kvEnv = { ...env, USERS: fakeKv() };
+  const calls = [];
+  fakeTelegramApi(calls);
+  const chatId = 9128;
+  await registerTestUser(kvEnv, calls, chatId);
+  calls.length = 0;
+  await worker.fetch(updateRequest({
+    message: { message_id: 3, text: "عايز امتحن", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 3 },
+  }), kvEnv);
+  let toUser = sendMessagesTo(calls, chatId);
+  assert.ok(toUser.length >= 1, "the bot must reply to the user");
+  assert.equal(toUser[0].payload.text, FAQ_LEARN_LEVEL_TEXT);
+  assert.equal(toUser[0].payload.reply_markup, undefined, "the level choice is plain text, no buttons");
+  calls.length = 0;
+  await worker.fetch(updateRequest({
+    message: { message_id: 4, text: "1", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 4 },
+  }), kvEnv);
+  toUser = sendMessagesTo(calls, chatId);
+  assert.ok(toUser.length >= 1);
+  assert.equal(toUser[0].payload.text, "⚠️ هذه القائمة غير موجودة. أرسل /learnhere لعرض القوائم.");
+});
+
+test("worker: a code error in the exam gets the exact admin-contact reply with the Telegram link", async () => {
+  const kvEnv = { ...env, USERS: fakeKv() };
+  const calls = [];
+  fakeTelegramApi(calls);
+  const chatId = 9129;
+  await registerTestUser(kvEnv, calls, chatId);
+  calls.length = 0;
+  await worker.fetch(updateRequest({
+    message: { message_id: 3, text: "الكود غلط في الامتحان", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 3 },
+  }), kvEnv);
+  const toUser = sendMessagesTo(calls, chatId);
+  assert.ok(toUser.length >= 1, "the bot must reply to the user");
+  assert.equal(toUser[0].payload.text, "تواصل مع المسؤول لحل مشكلتك\nhttps://telegram.me/Abraam55");
+  assert.ok(!toUser.some((c) => String(c.payload.text ?? "").includes("facebook.com")), "no Messenger link in the Telegram reply");
+  assert.ok(!toUser.some((c) => String(c.payload.text ?? "").includes("wa.me")), "no WhatsApp link in the Telegram reply");
+  assert.ok(!toUser.some((c) => String(c.payload.text ?? "").includes("اكتب الأمر")), "no pointer text");
+  assert.ok(!toUser.some((c) => String(c.payload.text ?? "").includes("<b>الكلمة:</b>")), "no dictionary card must be sent for a code-error report");
 });
 
 test("worker: asking what the bot does shows the MAIN MENU (welcome + commands)", async () => {

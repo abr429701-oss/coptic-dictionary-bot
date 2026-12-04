@@ -10222,6 +10222,13 @@ async function handleUpdate(update, env, ctx) {
         await telegram(env, "sendMessage", { chat_id: message.chat.id, text: faq.answer });
         return;
       }
+      if (faq.id === "codeError") {
+        // Code error in the exam (user 4 Dec ~07:09, Telegram link
+        // ~07:15): his exact words + https://telegram.me/Abraam55 —
+        // the reply text carries the link, nothing else is added.
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: faq.answer });
+        return;
+      }
       if (faq.id === "getcode") {
         await beginGetCodeFlow(env, message.chat.id, userId);
         return;
@@ -10232,7 +10239,10 @@ async function handleUpdate(update, env, ctx) {
         await telegram(env, "sendMessage", { chat_id: message.chat.id, text: FAQ_CERT_LEVEL_TEXT });
         return;
       }
-      if (faq.id === "learning") {
+      // Learning, oral quiz and electronic exam share ONE entry: the
+      // level choice by number, then that level's lesson menu
+      // (faqLearnLevel + FAQ_LEARN_LEVEL_TEXT + openReplyMenu).
+      if (faq.id === "learning" || faq.id === "oralQuiz" || faq.id === "electronicExam") {
         await saveUser(env, userId, { ...(user ?? {}), faqLearnLevel: true });
         patchRegisteredCache(userId, { faqLearnLevel: true });
         await telegram(env, "sendMessage", { chat_id: message.chat.id, text: FAQ_LEARN_LEVEL_TEXT });

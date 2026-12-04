@@ -9,6 +9,15 @@
 // - getcode → beginGetCodeFlow (phone step; registry hit greets at once)
 // - certificate → level choice by number, then the existing cert flow
 // - learning → level choice by number, then that level's lesson menu
+// - oralQuiz → the SAME level choice as learning (faqLearnLevel), then
+//   that level's lesson menu (the oral quiz lives inside the lessons)
+// - electronicExam → the SAME level choice as learning (faqLearnLevel),
+//   then that level's lesson menu (the electronic exam lives inside
+//   the lessons)
+// - codeError → the exact reply «تواصل مع المسؤول لحل مشكلتك» +
+//   https://telegram.me/Abraam55 (user 4 Dec ~07:15, verbatim link,
+//   Telegram only — Messenger gets the facebook.com/ebram55 link and
+//   WhatsApp the wa.me link instead; those live in their own bots)
 // - name → the Coptic name itself (copticNameReply); no name in the
 //   message → the registered name, else ask for the name directly
 // - botinfo → the MAIN MENU itself (sendWelcome + buildCommandsHelpText)
@@ -54,8 +63,20 @@
 // («عايز اعرف معنى كلمة نعمة» searches «نعمة»).
 //
 // The exam-gating question («انا دخلت اول امتحان مش راضي ادخل الامتحان
-// الثاني») is EXCLUDED on purpose: no intent triggers on «امتحان», so it
-// falls through to the normal dictionary search untouched.
+// الثاني») is EXCLUDED on purpose: the electronic-exam intent needs a
+// want/verb word (عايز/امتحن/احل …) next to the exam word, and the
+// gating question has none («ادخل»/«اول»/«الثاني» are deliberately NOT
+// exam-context words) — so it falls through to the normal dictionary
+// search untouched. The FINAL exam is excluded the same way:
+// «الامتحان النهائي» / «final exam» never matches electronicExam (it
+// has its own flow, not the learning entry) and falls through unmatched.
+//
+// A code ERROR in the exam («الكود غلط في الامتحان», «the code is
+// wrong») is its own intent (codeError, checked BEFORE get-code): an
+// error word (خطا/غلط/مرفوض/wrong/invalid/error/falsch/Fehler/
+// incorrect/erreur) + a code word → the admin-contact reply. Without
+// an error word («عايز الرقم الكودي», «الكود ضاع مني», «نسيت الكود»,
+// «الكود مش شغال», «the code doesn't work») it stays get-code.
 //
 // Matching is SEMANTIC, not literal: Arabic is normalized (alef variants
 // → ا, ة → ه, ى → ي, ؤ → و, ئ → ي, diacritics/tatweel/punctuation
@@ -79,11 +100,14 @@
 //
 // Check order: word+«؟» first, then the slash-rule blocklist, then
 // translate (it returns the word for one word), then meaning extraction,
-// then getcode, certificate, learning, botinfo, download, keyboard, name,
-// then the typo/missing-space fallback. Certificate precedes learning
-// on purpose: «عايز شهاده المستوي الاول» is a certificate ask that
-// also contains the level phrase «المستوي الاول» — the certificate
-// (the object of the sentence) wins.
+// then codeError (before get-code: an error word + a code word beats
+// the plain code ask), getcode, certificate, oralQuiz, electronicExam
+// (oral before electronic: «عايز أمتحن شفوي» is the oral quiz, not the
+// electronic exam; both before learning), learning, botinfo, download,
+// keyboard, name, then the typo/missing-space fallback. Certificate
+// precedes learning on purpose: «عايز شهاده المستوي الاول» is a
+// certificate ask that also contains the level phrase «المستوي الاول» —
+// the certificate (the object of the sentence) wins.
 // Wiring (src/index.js, handleUpdate): after the first-time name gate and
 // after every open session (cert / get-code / copticname / translate /
 // quiz …), before the dictionary search. Menu-button taps and commands
@@ -91,6 +115,13 @@
 
 export const FAQ_ANSWERS = {
   translatePhrase: "الخاصية دي غير متاحة",
+  // Code error in the exam (user 4 Dec ~07:09, link added ~07:15): his
+  // exact words, then the link VERBATIM on the next line. Telegram gets
+  // https://telegram.me/Abraam55 — the facebook.com/ebram55 link is
+  // MESSENGER ONLY and the wa.me link WHATSAPP ONLY; neither may ever
+  // appear in this bot (user 4 Dec ~07:12, superseded ~07:15 for the
+  // Telegram link itself). No «اضغط», no «اكتب الأمر», no additions.
+  codeError: "تواصل مع المسؤول لحل مشكلتك\nhttps://telegram.me/Abraam55",
 };
 
 // Level choice by number (certificate + learning direct entry): the user
@@ -496,6 +527,90 @@ const LEARNING_CONTEXT = [
   "debuter", "anfangen", "commencer", "niveau", "stufe",
 ];
 
+// ---------------------------------------------------------------------------
+// Code error in the exam (user 4 Dec ~07:09): an error word + a code
+// word. Checked BEFORE get-code — «الكود غلط» is an error report, not
+// a code ask. «مش شغال» is deliberately NOT an error word here:
+// «الكود مش شغال» stays get-code (existing behavior); only the
+// «مش شغال في الامتحان» phrase (with the exam word) is an error.
+// «faux» is likewise NOT an error word: «mon code est faux» stays
+// get-code, exactly like the French get-code test.
+// ---------------------------------------------------------------------------
+const CODE_ERROR_PHRASES = [
+  "مش شغال في الامتحان",
+  "الامتحان مش قابل الكود", "مش قابل الكود", "الكود مش قابل",
+  "الكود غلط في الامتحان", "بيقولي الكود غلط",
+  "code doesn t work in the exam", "code doesn t work in exam",
+  "my code doesn t work in the exam",
+  "der code funktioniert nicht in der prufung",
+  "code funktioniert nicht in der prufung",
+  "le code ne fonctionne pas dans l examen",
+  "code ne fonctionne pas dans l examen",
+];
+const CODE_ERROR_WORDS = ["كود", "كودي", "code"];
+const CODE_ERROR_ERROR_WORDS = [
+  "خطا", "غلط", "مرفوض", "مرفوضه",
+  "wrong", "invalid", "error", "errors",
+  "falsch", "fehler", "incorrect", "erreur",
+];
+
+// ---------------------------------------------------------------------------
+// Oral quiz + electronic exam (user 4 Dec ~07:09): both reuse the
+// LEARNING entry exactly — same level-choice message, same faqLearnLevel
+// state, same openReplyMenu. A want/verb word + the oral/exam word is
+// required; a bare «امتحان» / «الشفوي» / «exam» / «oral» alone stays a
+// dictionary search (the single-word guardrail + no context word).
+// Oral is checked before electronic: «عايز أمتحن شفوي» is the oral
+// quiz, not the electronic exam. The FINAL exam («النهائي»/«final» +
+// an exam word) matches NEITHER — it has its own flow, not the
+// learning entry.
+// «ادخل» / «اول» / «الثاني» are deliberately NOT exam-context words:
+// the old exam-gating question («انا دخلت اول امتحان مش راضي ادخل
+// الامتحان الثاني») has no want/verb word and must keep falling
+// through to the dictionary search untouched.
+// ---------------------------------------------------------------------------
+const ORAL_PHRASES = [
+  "اختبار الشفوي", "الامتحان الشفوي", "امتحان الشفوي",
+  "oral quiz", "oral exam", "the oral quiz", "the oral exam",
+  "mundliche prufung", "die mundliche prufung",
+  "examen oral", "l examen oral",
+  "i want to take the oral quiz", "i want the oral exam",
+];
+const ORAL_WORDS = ["شفوي", "شفهي", "oral", "oraux", "mundlich", "mundliche"];
+const ORAL_CONTEXT = [
+  ...WANT, ...HOW, "احل", "حل", "امتحن", "اختبار", "اختبارات",
+  "امتحان", "امتحانات",
+  "quiz", "quizzes", "exam", "exams", "examen", "examens",
+  "prufung", "prufungen", "take", "passer", "machen", "pass", "passe",
+  "محتاج", "محتاجه", "محتاجين", "نفسي", "ادخل", "افتح", "اعمل",
+];
+
+const EXAM_PHRASES = [
+  "الامتحان الالكتروني", "امتحان الكتروني",
+  "electronic exam", "the electronic exam",
+  "online exam", "the online exam",
+  "elektronische prufung", "die elektronische prufung",
+  "examen electronique", "l examen electronique",
+  "i want to take the exam", "i want the online exam",
+];
+const EXAM_WORDS = [
+  "امتحان", "امتحانات", "اختبار", "اختبارات", "امتحن", "همتحن",
+  "exam", "exams", "examen", "examens", "prufung", "prufungen",
+  "الكتروني", "الكترونيه", "electronic", "electronique",
+  "elektronische", "elektronischen", "online",
+];
+const EXAM_CONTEXT = [
+  ...WANT, ...HOW, "امتحن", "احل", "حل", "اختبار", "افتح", "اعمل",
+  "take", "passer", "machen", "pass", "do",
+  "online", "الكتروني", "electronic", "electronique", "elektronische",
+  "محتاج", "محتاجه", "محتاجين", "نفسي",
+];
+// «النهائي»/«final» + an exam word = the FINAL exam, never the
+// learning entry (see the electronic-exam check below).
+const isFinalExam = (tokens) =>
+  hasWord(tokens, ["نهايي", "final"]) &&
+  hasWord(tokens, ["امتحان", "امتحانات", "اختبار", "اختبارات", "امتحن", "exam", "exams", "examen", "examens", "prufung", "prufungen"]);
+
 const BOTINFO_PHRASES = [
   "بوت ولا شخص", "بوت ولا انسان", "تساعدني في ايه", "تقدر تساعدني",
   "تساعدني بايه", "وظائف البوت", "وظايف البوت", "مهام البوت",
@@ -761,6 +876,11 @@ function matchFallback(normalized, tokens) {
     hasWord(tokens, ["كلمه", "word", "wort", "mot"])
   ) return null;
   const joined = squeeze(normalized.replace(/\s+/gu, ""));
+  // 0. code error in the exam (before get-code: the error wins)
+  if (
+    joinedHasPhrase(joined, CODE_ERROR_PHRASES) ||
+    joinedWordContext(joined, CODE_ERROR_WORDS, CODE_ERROR_ERROR_WORDS)
+  ) return { id: "codeError", answer: FAQ_ANSWERS.codeError };
   // 1. get-code
   if (
     joinedHasPhrase(joined, GETCODE_PHRASES) ||
@@ -771,6 +891,17 @@ function matchFallback(normalized, tokens) {
     joinedHasPhrase(joined, CERTIFICATE_PHRASES) ||
     joinedWordContext(joined, CERTIFICATE_WORDS, CERTIFICATE_CONTEXT)
   ) return { id: "certificate" };
+  // 3a. oral quiz (before electronic: «عايز أمتحن شفوي» is oral)
+  if (
+    joinedHasPhrase(joined, ORAL_PHRASES) ||
+    joinedWordContext(joined, ORAL_WORDS, ORAL_CONTEXT)
+  ) return { id: "oralQuiz" };
+  // 3b. electronic exam — never the FINAL exam («النهائي»/«final»)
+  if (
+    !isFinalExam(tokens) &&
+    (joinedHasPhrase(joined, EXAM_PHRASES) ||
+      joinedWordContext(joined, EXAM_WORDS, EXAM_CONTEXT))
+  ) return { id: "electronicExam" };
   // 3. learning
   if (
     joinedHasPhrase(joined, LEARNING_PHRASES) ||
@@ -898,6 +1029,14 @@ function matchFaqInner(text) {
   // context word, so a bare dictionary word still falls through.
   if (tokens.length < 2) return matchFallback(normalized, tokens);
 
+  // --- 0. code error in the exam (before get-code: the error wins) ---
+  if (
+    hasAnyPhrase(tokens, CODE_ERROR_PHRASES) ||
+    wordContextMatch(tokens, CODE_ERROR_WORDS, CODE_ERROR_ERROR_WORDS)
+  ) {
+    return { id: "codeError", answer: FAQ_ANSWERS.codeError };
+  }
+
   // --- 1. get-code ---
   if (
     hasAnyPhrase(tokens, GETCODE_PHRASES) ||
@@ -912,6 +1051,23 @@ function matchFaqInner(text) {
     wordContextMatch(tokens, CERTIFICATE_WORDS, CERTIFICATE_CONTEXT)
   ) {
     return { id: "certificate" };
+  }
+
+  // --- 3a. oral quiz (before electronic: «عايز أمتحن شفوي» is oral) ---
+  if (
+    hasAnyPhrase(tokens, ORAL_PHRASES) ||
+    wordContextMatch(tokens, ORAL_WORDS, ORAL_CONTEXT)
+  ) {
+    return { id: "oralQuiz" };
+  }
+
+  // --- 3b. electronic exam — never the FINAL exam («النهائي»/«final») ---
+  if (
+    !isFinalExam(tokens) &&
+    (hasAnyPhrase(tokens, EXAM_PHRASES) ||
+      wordContextMatch(tokens, EXAM_WORDS, EXAM_CONTEXT))
+  ) {
+    return { id: "electronicExam" };
   }
 
   // --- 3. learning / levels / pronunciation rules ---
