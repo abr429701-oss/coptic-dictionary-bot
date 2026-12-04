@@ -137,7 +137,7 @@ test("user-menu: the /start commands list shows /menu after /learn", async () =>
     "/learnhere — تعلم اللغة القبطية هنا",
     "/random — كلمة عشوائية من القاموس",
     "/contact — تواصل مع إدارة البوت (أو زر «📞 تواصل مع الإدارة»)",
-    "/links — روابط المنصات: التطبيق والموقع والبوتات",
+    "/links — إعلان النسخة الثانية",
     "/share — مشاركة إعلان النسخة الثانية",
     "/copticname — اكتب اسمك بالحروف القبطية",
   ], "the general section lists the nine commands with /menu after /learn");
@@ -153,7 +153,7 @@ test("user-menu: /share sends the announcement first, then the poster photo, the
   assert.ok(methods[0].url.endsWith("/sendMessage"), "announcement text goes first");
   assert.match(methods[0].payload.text, /إطلاق النسخة الثانية من تطبيق القاموس القبطي الناطق/u, "first message is the announcement");
   assert.ok(methods[1].url.endsWith("/sendPhoto"), "poster photo second");
-  assert.match(String(methods[1].payload.photo), /r2\.dev\/poster-v9\.jpg/u, "photo is the R2 poster");
+  assert.match(String(methods[1].payload.photo), /r2\.dev\/poster-v10\.jpg/u, "photo is the R2 poster");
   assert.ok(methods[2].url.endsWith("/sendMessage"), "closing line last");
   assert.match(methods[2].payload.text, /نرجو منك نشر ومشاركة البوست السابق/u, "last message asks the user to share it");
 });
