@@ -170,3 +170,75 @@ test("live-monitor: /userchat without an id explains the usage", async () => {
   const calls = await say(kvEnv, ADMIN, "/userchat");
   assert.ok(toAdmin(calls).some((p) => /\/userchat <id>/u.test(String(p.text ?? ""))), "usage hint is shown");
 });
+
+// TEMPORARY conversation-log dump (Dec 2026): GET /__conv-dump, Bearer
+// <GETCODE_REGISTRY_SECRET>, read-only. REMOVE with the endpoint.
+const CONV_DUMP_BASE = "https://coptic-dictionary-bot.abr429701.workers.dev";
+const CONV_DUMP_SECRET = "conv-dump-secret";
+const dumpEnv = (kv) => ({ ...env, USERS: kv, GETCODE_REGISTRY_SECRET: CONV_DUMP_SECRET });
+async function convDump(kvEnv, path = "/__conv-dump", method = "GET", headers = {}) {
+  const res = await worker.fetch(new Request(`${CONV_DUMP_BASE}${path}`, {
+    method,
+    headers: { authorization: `Bearer ${CONV_DUMP_SECRET}`, ...headers },
+  }), kvEnv, {});
+  return { status: res.status, body: await res.json() };
+}
+
+test("live-monitor: /__conv-dump needs the Bearer and rejects non-GET", async () => {
+  const kvEnv = dumpEnv(fakeKv());
+  const noAuth = await worker.fetch(new Request(`${CONV_DUMP_BASE}/__conv-dump`, { method: "GET" }), kvEnv, {});
+  assert.equal(noAuth.status, 401);
+  assert.deepEqual(await noAuth.json(), { ok: false, error: "unauthorized" });
+  const wrongAuth = await worker.fetch(new Request(`${CONV_DUMP_BASE}/__conv-dump`, {
+    method: "GET", headers: { authorization: "Bearer wrong-secret" },
+  }), kvEnv, {});
+  assert.equal(wrongAuth.status, 401);
+  const badMethod = await convDump(kvEnv, "/__conv-dump", "POST");
+  assert.equal(badMethod.status, 405);
+  assert.equal(badMethod.body.error, "bad-method");
+});
+
+test("live-monitor: /__conv-dump returns active users with entries, most-recent first, limit/offset paginate", async () => {
+  const kv = fakeKv();
+  const kvEnv = dumpEnv(kv);
+  seedUser(kvEnv, 61, "مينا");
+  seedUser(kvEnv, 62, "مريم");
+  await say(kvEnv, 61, "رسالة تفريغ أولى 611", "مينا");
+  await new Promise((r) => setTimeout(r, 10));
+  await say(kvEnv, 62, "رسالة تفريغ ثانية 622", "مريم");
+  const dump = await convDump(kvEnv);
+  assert.equal(dump.status, 200);
+  assert.equal(dump.body.ok, true);
+  assert.equal(dump.body.platform, "telegram");
+  assert.equal(dump.body.userCount, 2);
+  assert.equal(dump.body.users[0].id, "62", "most-recent user first");
+  assert.equal(dump.body.users[1].id, "61");
+  const first = dump.body.users[1];
+  assert.equal(first.name, "مينا");
+  assert.ok(first.entries.some((e) => e.text === "رسالة تفريغ أولى 611"), "entries carry the logged message");
+  for (const u of dump.body.users) {
+    for (const e of u.entries) assert.deepEqual(Object.keys(e).sort(), ["at", "kind", "text"], "entries are stored at/kind/text only");
+  }
+  const page1 = await convDump(kvEnv, "/__conv-dump?limit=1");
+  assert.equal(page1.body.userCount, 1);
+  assert.equal(page1.body.users[0].id, "62");
+  const page2 = await convDump(kvEnv, "/__conv-dump?limit=1&offset=1");
+  assert.equal(page2.body.userCount, 1);
+  assert.equal(page2.body.users[0].id, "61");
+});
+
+test("live-monitor: /__conv-dump performs no store writes", async () => {
+  const kv = fakeKv();
+  const kvEnv = dumpEnv(kv);
+  seedUser(kvEnv, 63, "كيرلس");
+  await say(kvEnv, 63, "رسالة تفريغ بلا كتابة 633", "كيرلس");
+  const before = new Map([...kv.store].map(([k, v]) => [k, JSON.stringify(v)]));
+  const dump = await convDump(kvEnv);
+  assert.equal(dump.status, 200);
+  assert.ok(dump.body.users.some((u) => u.id === "63"), "dump still reads the user");
+  for (const [key, value] of kv.store) {
+    if (!before.has(key)) assert.ok(key.startsWith("usage:"), `no new store key except usage counters, got ${key}`);
+    else assert.equal(JSON.stringify(value), before.get(key), `store key ${key} unchanged`);
+  }
+  for (const key of before.keys()) assert.ok(kv.store.has(key), `store key ${key} not deleted`);
+});
