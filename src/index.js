@@ -10160,6 +10160,15 @@ async function handleUpdate(update, env, ctx) {
     // no buttons, no admin-contact fallback. No match → current behavior.
     const faq = matchFaq(text);
     if (faq) {
+      if (faq.id === "translateOneWord" || faq.id === "meaningWord") {
+        // One-word translate request / «معنى كلمة X» is the dictionary:
+        // search the word itself («ترجم سلام» searches «سلام»,
+        // «عايز اعرف معنى كلمة نعمة» searches «نعمة»). The parallel
+        // search plan was prepared for the raw text, so it must not be
+        // used here — sendSearch prepares a fresh plan for the word.
+        await sendSearch(env, message.chat.id, faq.word, 0, undefined, ctx, message.message_id);
+        return;
+      }
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: faq.answer });
       return;
     }

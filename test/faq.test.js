@@ -23,13 +23,13 @@ const answerOf = (text) => matchFaq(text)?.answer ?? null;
 const idOf = (text) => matchFaq(text)?.id ?? null;
 
 test("FAQ answers are the approved wording, applied as-is", () => {
-  assert.equal(A1, "للحصول على الرقم الكودي اضغط على /getcode واتبع الخطوات");
-  assert.equal(A2, "اضغط على /learnhere واختار المستوى الأول — 17 درس، والتاني 10 دروس");
-  assert.equal(A3, "اضغط على /start وهتلاقي كل اللي البوت بيعمله");
-  assert.equal(A4, "اضغط على /links وهتلاقي روابط التحميل لكل الأجهزة");
+  assert.equal(A1, "للحصول على الرقم الكودي اكتب الأمر /getcode واتبع الخطوات");
+  assert.equal(A2, "اكتب الأمر /learnhere واختار المستوى الأول — 17 درس، والتاني 10 دروس");
+  assert.equal(A3, "اكتب الأمر /start وهتلاقي كل اللي البوت بيعمله");
+  assert.equal(A4, "اكتب الأمر /links وهتلاقي روابط التحميل لكل الأجهزة");
   assert.equal(A5, "من قائمة المستوى اضغط على زر الشهادة واكتب الرقم الكودي");
   assert.equal(A6, "اضغط على زر ⌨️ الكيبورد القبطي في القائمة");
-  assert.equal(A7, "اضغط على /copticname واكتب الاسم");
+  assert.equal(A7, "اكتب الأمر /copticname واكتب الاسم");
   assert.equal(A8, "الخاصية دي غير متاحة");
 });
 
@@ -127,17 +127,71 @@ test("translate a phrase (2+ content words) is not available", () => {
   assert.equal(answerOf("ترجم"), A8);
   assert.equal(answerOf("ترجمي الجمله دي"), A8);
   assert.equal(answerOf("عايز اترجم جمله طويله"), A8);
+  assert.equal(answerOf("ترجم العبارة دي كذا كذا"), A8);
+  assert.equal(answerOf("ممكن تترجم لي الكلمات دي نجار رب مصباح"), A8);
 });
 
-test("translate exactly one word falls through to the dictionary (no FAQ reply)", () => {
-  assert.equal(matchFaq("ترجم سلام"), null);
-  assert.equal(matchFaq("ترجم hello"), null);
-  assert.equal(matchFaq("ترجم كلمه سلام"), null);
-  assert.equal(matchFaq("ترجم السلام"), null);
+test("translate exactly one word is the dictionary: the word itself is searched", () => {
+  assert.deepEqual(matchFaq("ترجم سلام"), { id: "translateOneWord", word: "سلام" });
+  assert.deepEqual(matchFaq("ترجم hello"), { id: "translateOneWord", word: "hello" });
+  assert.deepEqual(matchFaq("ترجم كلمه سلام"), { id: "translateOneWord", word: "سلام" });
+  assert.deepEqual(matchFaq("ترجم السلام"), { id: "translateOneWord", word: "السلام" });
 });
 
 test("translate-as-topic still goes to learning, not to the closed feature", () => {
   assert.equal(answerOf("عايز اتعلم الترجمه"), A2);
+});
+
+test("phrase expansion: more student phrasings hit the same intents", () => {
+  // Get-code: loss / forgetting / a broken code / asking for it.
+  assert.equal(answerOf("الكود ضاع مني"), A1);
+  assert.equal(answerOf("نسيت الكود"), A1);
+  assert.equal(answerOf("الكود مش شغال"), A1);
+  assert.equal(answerOf("بيقولي الكود غلط"), A1);
+  assert.equal(answerOf("عايز رقمي الكودي"), A1);
+  assert.equal(answerOf("عايز استلم الكود"), A1);
+  // Learning: starting, being taught, wanting the lessons.
+  assert.equal(answerOf("ازاي ابدأ"), A2);
+  assert.equal(answerOf("منين ابدأ"), A2);
+  assert.equal(answerOf("علمني قبطي"), A2);
+  assert.equal(answerOf("نفسي اتعلم قبطي"), A2);
+  assert.equal(answerOf("عايز الدروس"), A2);
+  // Bot-info: person-or-bot, what it can do, its job.
+  assert.equal(answerOf("انت بوت ولا بني آدم"), A3);
+  assert.equal(answerOf("ممكن تعمل ايه"), A3);
+  assert.equal(answerOf("وظيفتك ايه"), A3);
+  // Download: failing to download, asking for the link.
+  assert.equal(answerOf("التطبيق مش بينزل"), A4);
+  assert.equal(answerOf("البرنامج مش راضي ينزل"), A4);
+  assert.equal(answerOf("عايز لينك التحميل"), A4);
+  // Certificate: when it comes out, finished and want it.
+  assert.equal(answerOf("الشهادة بتطلع امتى"), A5);
+  assert.equal(answerOf("خلصت وعايز الشهادة"), A5);
+  assert.equal(answerOf("عايز شهادة المستوى الاول"), A5);
+  // Keyboard: writing in Coptic (no name word) is the keyboard.
+  assert.equal(answerOf("عايز اكتب بالقبطي"), A6);
+  assert.equal(answerOf("ازاي اكتب قبطي"), A6);
+  // Name: a possessive name + بالقبطي needs no «اكتب».
+  assert.equal(answerOf("عايز اسمي بالقبطي"), A7);
+  assert.equal(answerOf("اسمي بالقبطي ايه"), A7);
+  assert.equal(answerOf("ترجم اسمي"), A7);
+});
+
+test("phrase expansion: translate/meaning edge phrasings", () => {
+  // A bare noun request names no word: «عايز ترجمة» is A8, not a
+  // search for «عايز».
+  assert.equal(answerOf("عايز ترجمة"), A8);
+  assert.equal(answerOf("ترجم الفقرة دي"), A8);
+  assert.equal(answerOf("ترجملي الكلام ده"), A8);
+  assert.equal(answerOf("ترجم الجملة دي"), A8);
+  // «ترجمه كلمه سلام» still searches the one word.
+  assert.deepEqual(matchFaq("ترجمه كلمه سلام"), { id: "translateOneWord", word: "سلام" });
+  // «يعني» meaning phrasings extract the word.
+  assert.deepEqual(matchFaq("يعني ايه كلمة نعمة"), { id: "meaningWord", word: "نعمه" });
+  assert.deepEqual(matchFaq("ايه معنى عقد"), { id: "meaningWord", word: "عقد" });
+  assert.deepEqual(matchFaq("عايز اعرف نعمة يعني ايه"), { id: "meaningWord", word: "نعمه" });
+  // A name word keeps «اكتب اسمي بالقبطي» a name ask, not keyboard.
+  assert.equal(answerOf("عايز اكتب اسمي بالقبطي"), A7);
 });
 
 test("no-match: bare single words that could be dictionary lookups pass through", () => {
@@ -162,13 +216,37 @@ test("no-match: commands and reply-keyboard button taps pass through unchanged",
 });
 
 test("no-match: dictionary questions about a word stay dictionary lookups", () => {
-  assert.equal(matchFaq("معني درس"), null);
+  // «معني X» now extracts X and searches it (meaningWord, no pointer
+  // answer) — the lookup still goes to the dictionary, never to an FAQ
+  // pointer. «يعني» questions have no «معني» framing and stay null.
+  assert.deepEqual(matchFaq("معني درس"), { id: "meaningWord", word: "درس" });
+  assert.deepEqual(matchFaq("معني كيبورد"), { id: "meaningWord", word: "كيبورد" });
+  assert.deepEqual(matchFaq("معني شهاده"), { id: "meaningWord", word: "شهاده" });
   assert.equal(matchFaq("يعني ايه تعلم"), null);
-  assert.equal(matchFaq("معني كيبورد"), null);
   assert.equal(matchFaq("ايه نطق كلمه ⲁⲃⲃⲁ"), null);
-  assert.equal(matchFaq("معني شهاده"), null);
   assert.equal(matchFaq("يعني ايه بوت"), null);
   assert.equal(matchFaq("البوت مش شغال"), null);
+});
+
+test("meaning of a word: «معنى كلمة X» searches X itself", () => {
+  assert.deepEqual(matchFaq("عايز اعرف معنى كلمة نعمة"), { id: "meaningWord", word: "نعمه" });
+  assert.deepEqual(matchFaq("ما معنى عقد باللغة القبطية"), { id: "meaningWord", word: "عقد" });
+  assert.deepEqual(matchFaq("معنى كلمة اهلوج"), { id: "meaningWord", word: "اهلوج" });
+  assert.deepEqual(matchFaq("عايز أعرف كلمة صيق باللغه القبطية"), { id: "meaningWord", word: "صيق" });
+  assert.deepEqual(matchFaq("معنى كلمة سلام"), { id: "meaningWord", word: "سلام" });
+});
+
+test("meaning extraction fires only on the framing pattern, with exactly one word left", () => {
+  // No word after the framing → null (bare «معنى» behaves as before).
+  assert.equal(matchFaq("معنى"), null);
+  assert.equal(matchFaq("معنى كلمة"), null);
+  // No framing at all → a bare word is still just a lookup.
+  assert.equal(matchFaq("نعمة"), null);
+  // Two content words after the framing → no extraction (intents win).
+  assert.equal(idOf("عايز اعرف معنى الرقم الكودي"), "getcode");
+  assert.equal(answerOf("عايز اعرف معنى الرقم الكودي"), A1);
+  // «اعرف» without «كلمه» is not the framing: get-code still wins.
+  assert.equal(answerOf("عايز اعرف الكود"), A1);
 });
 
 test("excluded: the exam-gating question gets NO answer", () => {
@@ -195,6 +273,7 @@ test("FAQ ids are stable per intent", () => {
   assert.equal(idOf("عايز الكيبورد"), "keyboard");
   assert.equal(idOf("اكتب اسمي بالقبطي"), "name");
   assert.equal(idOf("ترجم السلام عليكم"), "translatePhrase");
+  assert.equal(idOf("ترجم سلام"), "translateOneWord");
 });
 
 // ---------------------------------------------------------------------------
@@ -290,6 +369,45 @@ test("worker: a phrase-translation request gets «الخاصية دي غير م�
   const toUser = sendMessagesTo(calls, chatId);
   assert.ok(toUser.length >= 1);
   assert.equal(toUser[0].payload.text, A8);
+});
+
+test("worker: «ترجم سلام» searches the word «سلام», not the raw phrase", async () => {
+  const calls = [];
+  fakeTelegramApi(calls);
+  const directId = 9106;
+  await worker.fetch(updateRequest({
+    message: { message_id: 1, text: "سلام", chat: { id: directId, type: "private" }, from: { id: directId, first_name: "Test" }, date: 1 },
+  }), env);
+  const direct = sendMessagesTo(calls, directId);
+  assert.ok(direct.length >= 1, "a plain «سلام» search must answer");
+  calls.length = 0;
+  const viaFaqId = 9107;
+  await worker.fetch(updateRequest({
+    message: { message_id: 1, text: "ترجم سلام", chat: { id: viaFaqId, type: "private" }, from: { id: viaFaqId, first_name: "Test" }, date: 1 },
+  }), env);
+  const viaFaq = sendMessagesTo(calls, viaFaqId);
+  assert.ok(viaFaq.length >= 1, "«ترجم سلام» must answer");
+  assert.notEqual(viaFaq[0].payload.text, A8, "one-word translate is the dictionary, never A8");
+  assert.equal(viaFaq[0].payload.text, direct[0].payload.text, "«ترجم سلام» must search «سلام» exactly");
+});
+
+test("worker: «عايز اعرف معنى كلمة نعمة» searches «نعمة», not the raw sentence", async () => {
+  const calls = [];
+  fakeTelegramApi(calls);
+  const directId = 9108;
+  await worker.fetch(updateRequest({
+    message: { message_id: 1, text: "نعمة", chat: { id: directId, type: "private" }, from: { id: directId, first_name: "Test" }, date: 1 },
+  }), env);
+  const direct = sendMessagesTo(calls, directId);
+  assert.ok(direct.length >= 1, "a plain «نعمة» search must answer");
+  calls.length = 0;
+  const viaFaqId = 9109;
+  await worker.fetch(updateRequest({
+    message: { message_id: 1, text: "عايز اعرف معنى كلمة نعمة", chat: { id: viaFaqId, type: "private" }, from: { id: viaFaqId, first_name: "Test" }, date: 1 },
+  }), env);
+  const viaFaq = sendMessagesTo(calls, viaFaqId);
+  assert.ok(viaFaq.length >= 1, "«عايز اعرف معنى كلمة نعمة» must answer");
+  assert.equal(viaFaq[0].payload.text, direct[0].payload.text, "the meaning question must search «نعمة» exactly");
 });
 
 test("worker: a plain dictionary word still searches (control)", async () => {
