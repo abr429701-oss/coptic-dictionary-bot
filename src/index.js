@@ -2022,6 +2022,7 @@ function lazy(build) {
 import { audioUrl, audioVersion, prebuiltAudioUrl, fetchPrebuiltSpeech, isSingleWordOgg, NEURAL_VOICE_VERSION } from "./neural-voice.js";
 import { copticDateNow, alphabetText, letterStatsText, longestText, originsText, wordCountText, startsWithText, similarText, translateText, vocabText, startGuess, handleGuessReply } from "./features.js";
 import { transliterateNameToCoptic, copticNameReply } from "./coptic-name.js";
+import { matchFaq } from "./faq.js";
 import { formatTranslation, setReverseTarget } from "./translate.js";
 import { deepLink, shareTextForRecord, shareButtonText, sharePlainTextForRecord, shareLanguage, translationInLanguage, pickQuizV2Question, dailyQuizType, suggestSimilar, helpText, retentionText, opsText, recordById, levenshtein } from "./new-features.js";
 import { lookupCertificate, parseCertCsv } from "./certificates.js";
@@ -10148,6 +10149,18 @@ async function handleUpdate(update, env, ctx) {
         return;
       }
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: formatTranslation(text) });
+      return;
+    }
+    // FAQ auto-answer (4 Dec 2026, user order; src/faq.js): a student's
+    // question about a specific thing gets a pointer to the command/button
+    // that reaches it. Runs AFTER the first-time name gate and every open
+    // session above, BEFORE the dictionary search below — so a question
+    // typed as a name, a cert/get-code/copticname/translate answer, or a
+    // quiz reply is never mistaken for an FAQ question. Plain text reply,
+    // no buttons, no admin-contact fallback. No match → current behavior.
+    const faq = matchFaq(text);
+    if (faq) {
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: faq.answer });
       return;
     }
     // ---- ميزات القاموس الجديدة (src/features.js — كلها من بيانات القاموس المرفقة الحقيقية) ----
