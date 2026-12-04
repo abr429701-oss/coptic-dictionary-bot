@@ -137,10 +137,40 @@ test("user-menu: the /start commands list shows /menu after /learn", async () =>
     "/learnhere — تعلم اللغة القبطية هنا",
     "/random — كلمة عشوائية من القاموس",
     "/contact — تواصل مع إدارة البوت (أو زر «📞 تواصل مع الإدارة»)",
-    "/links — روابط المنصات: التطبيق والموقع والبوتات",
+    "/links — روابط القاموس: التطبيق والموقع والبوتات",
     "/share — مشاركة إعلان النسخة الثانية",
     "/copticname — اكتب اسمك بالحروف القبطية",
   ], "the general section lists the nine commands with /menu after /learn");
+});
+
+test("user-menu: /links sends the canonical 12-link list byte-for-byte (unified label)", async () => {
+  const kvEnv = { ...env, USERS: fakeKv() };
+  seedUser(kvEnv, 63, "مينا");
+  const calls = await say(kvEnv, 63, "/links");
+  const toUser = sent(calls);
+  assert.equal(toUser.length, 1, "/links sends exactly one message: the links list");
+  const text = String(toUser[0].text ?? "");
+  const canonical = readFileSync(resolve(testRoot, "..", "links-list-v1-full.txt"), "utf8");
+  assert.equal(text, canonical, "/links is the canonical 12-link list byte-for-byte");
+  // The unified label: the list title carries «روابط القاموس».
+  assert.ok(text.startsWith("🔗 روابط القاموس القبطي Ⲭⲏⲙⲓ\n"), "the list title uses the unified «روابط القاموس» label");
+  // The user's 5 links, verbatim.
+  for (const line of ["📲 التطبيق (أندرويد): https://is.gd/copticdictionary", "🌐 الموقع الإلكتروني: https://copticdictionry.neocities.org/", "📱 تيليجرام: https://t.me/Coptic_Dictionary_bot", "💬 ماسنجر: https://m.me/Copticdictionary", "🟢 واتساب: https://wa.me/message/WSYPILDL7WV7C1"]) {
+    assert.ok(text.includes(line), `the links list keeps ${line}`);
+  }
+  // The 7 extra links with their canonical emojis.
+  for (const line of ["🍏 تطبيق الآيفون (iOS): https://copticdictionry.neocities.org/iphone", "🎬 فيديو شرح تثبيت تطبيق الآيفون: https://is.gd/khmi_iphone_vid", "🪟 تطبيق الويندوز (Windows): https://is.gd/khmi_windows", "💻 تطبيق الماك بمعالجات Apple Silicon (M1 وما بعدها): https://is.gd/khmi_mac_m1", "🖥️ تطبيق الماك بمعالجات Intel: https://is.gd/khmi_mac_intel", "🐧 تطبيق لينكس (Linux): https://is.gd/khmi_linux", "📚 بوت تعلم اللغات القديمة: https://t.me/Coptic2_bot"]) {
+    assert.ok(text.includes(line), `the links list keeps ${line}`);
+  }
+  assert.equal(calls.filter((c) => c.url.endsWith("/sendPhoto")).length, 0, "no poster photo for /links");
+  assert.ok(!text.includes("إطلاق النسخة الثانية"), "no announcement text in /links");
+});
+
+test("user-menu: no stale «روابط المنصات» label remains anywhere in the bot source", async () => {
+  const src = readFileSync(resolve(testRoot, "src", "index.js"), "utf8");
+  assert.ok(!src.includes("روابط المنصات"), "the old /links label is gone from the source");
+  assert.ok(src.includes('"/links — روابط القاموس: التطبيق والموقع والبوتات"'), "the /start help text uses the unified label");
+  assert.ok(src.includes('description: "روابط القاموس: التطبيق والموقع والبوتات"'), "the bot command list uses the unified label");
 });
 
 test("user-menu: /share sends the announcement first, then the poster photo, then the share-ask line", async () => {

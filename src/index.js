@@ -4907,7 +4907,7 @@ async function buildCommandsHelpText(env, userId) {
     ["/learnhere", "/learnhere — تعلم اللغة القبطية هنا"],
     ["/random", "/random — كلمة عشوائية من القاموس"],
     ["/contact", "/contact — تواصل مع إدارة البوت (أو زر «📞 تواصل مع الإدارة»)"],
-    ["/links", "/links — روابط المنصات: التطبيق والموقع والبوتات"],
+    ["/links", "/links — روابط القاموس: التطبيق والموقع والبوتات"],
     ["/share", "/share — مشاركة إعلان النسخة الثانية"],
     ["/copticname", "/copticname — اكتب اسمك بالحروف القبطية"],
   ];
@@ -7794,7 +7794,7 @@ const EXTRA_BOT_COMMANDS = [
   { command: "k", description: "لوحة مفاتيح قبطية (اختصار)" },
   { command: "kbd", description: "لوحة مفاتيح قبطية (اختصار)" },
   { command: "lang", description: "تغيير لغة الواجهة" },
-  { command: "links", description: "روابط المنصات: التطبيق والموقع والبوتات" },
+  { command: "links", description: "روابط القاموس: التطبيق والموقع والبوتات" },
   { command: "share", description: "مشاركة إعلان النسخة الثانية" },
   { command: "khmi", description: "مراقبة تسجيلات الإشعارات (KHMI)" },
   { command: "copticname", description: "كتابة اسمك بالحروف القبطية" },
