@@ -10700,29 +10700,6 @@ export default {
       if (!lesson) return Response.json({ ok: false, error: "no-lesson" });
       return Response.json({ ok: true, lesson });
     }
-    // TEMPORARY conversation-log dump (Dec 2026): read-only export of
-    // the student conversation logs for analysis. REMOVE after the dump
-    // is pulled — same Bearer as /quiz-data, read-only, no store writes.
-    if (url.pathname === "/__conv-dump") {
-      if (!getCodeRegistryAuthOk(request, env)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
-      if (request.method !== "GET") return Response.json({ ok: false, error: "bad-method" }, { status: 405 });
-      const limitParam = url.searchParams.get("limit");
-      const offsetParam = url.searchParams.get("offset");
-      const limitRaw = limitParam === null ? Number.NaN : Number(limitParam);
-      const offsetRaw = offsetParam === null ? Number.NaN : Number(offsetParam);
-      const limit = Number.isFinite(limitRaw) && limitRaw >= 0 ? Math.floor(limitRaw) : null;
-      const offset = Number.isFinite(offsetRaw) && offsetRaw >= 0 ? Math.floor(offsetRaw) : 0;
-      const actives = await getActiveConvUsers(env);
-      const page = limit === null ? actives.slice(offset) : actives.slice(offset, offset + limit);
-      const users = [];
-      for (const u of page) {
-        try {
-          const entries = await getUserConv(env, u.id);
-          users.push({ id: u.id, name: u.name ?? null, at: u.at, count: u.count, entries: entries.map((e) => ({ at: e.at, kind: e.kind, text: e.text })) });
-        } catch { /* skip a user whose DO read fails; never fail the dump */ }
-      }
-      return Response.json({ ok: true, platform: "telegram", userCount: users.length, users });
-    }
     // Shared cross-bot quiz state (2026-11-29, user order — the contract
     // WhatsApp + Messenger build against): progress + completion keyed by
     // the student's CODE, stored in this Worker's UserStore DO:
