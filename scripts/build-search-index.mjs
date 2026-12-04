@@ -27,12 +27,25 @@ const FOLD_MAP = {
   ὼ: "ⲱ", ώ: "ⲱ", ὴ: "ⲏ", ή: "ⲏ", ὰ: "ⲁ", ά: "ⲁ",
   ὺ: "ⲩ", ύ: "ⲩ", "`": "",
 };
+// Keep in sync with src/index.js normalize: search punctuation is stripped
+// from index keys exactly as it is stripped from queries at runtime.
+const PUNCT_CHARS = /\p{P}/u;
+const PUNCT_CHARS_ALL = /\p{P}/gu;
+// Parentheses are KEPT: headwords carry gender/variant markers in parens
+// ("ⲁⲅⲁⲡⲏ (ⲧ)") and bareHeadword() strips the parenthesised group, so
+// "(" / ")" must survive normalization.
+const stripSearchPunct = (text) => text.replace(PUNCT_CHARS_ALL, (char) => (char === "(" || char === ")") ? char : "");
 const encoder = new TextEncoder();
 
 function normalize(value) {
   const text = String(value ?? "");
-  if (PLAIN_ASCII.test(text)) return text.toLowerCase().replace(/\s+/gu, " ").trim();
+  if (PLAIN_ASCII.test(text)) {
+    let out = text.toLowerCase();
+    if (PUNCT_CHARS.test(out)) out = stripSearchPunct(out);
+    return out.replace(/\s+/gu, " ").trim();
+  }
   let out = text.normalize("NFKC").toLowerCase();
+  if (PUNCT_CHARS.test(out)) out = stripSearchPunct(out);
   if (MARK_CHARS.test(out)) out = out.replace(MARK_CHARS_ALL, "");
   if (FOLD_CHARS.test(out)) out = out.replace(FOLD_CHARS_ALL, (char) => FOLD_MAP[char] ?? "");
   return out.replace(/\s+/gu, " ").trim();

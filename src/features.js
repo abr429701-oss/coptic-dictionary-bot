@@ -10,10 +10,15 @@ import audioManifest from "../data/audio-manifest.json" with { type: "json" };
 // Local normalization (self-contained; features.js must not import index.js)
 // ---------------------------------------------------------------------------
 const MARKS = /[\u0300-\u036f\u064b-\u065f\u0670\u06d6-\u06ed]/gu; // jinkim + Arabic diacritics
+// Search punctuation ("سلام؟" must find "سلام"). Parentheses are KEPT:
+// headwords carry gender/variant markers in parens ("ⲁⲅⲁⲡⲏ (ⲧ)") and
+// bareHeadword() strips the parenthesised group, so "(" / ")" must survive.
+const PUNCT = /\p{P}/gu;
 function normalize(value) {
   return String(value ?? "")
     .normalize("NFKC").toLowerCase()
     .replace(MARKS, "")
+    .replace(PUNCT, (char) => (char === "(" || char === ")") ? char : "")
     .replace(/`/gu, "")
     .replace(/[أإآٱ]/gu, "ا").replace(/ى/gu, "ي")
     .replace(/\s+/gu, " ").trim();

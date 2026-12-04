@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker, { UserStore, resetVoiceFileIdCache, resetCodeSheetCache, resetExamPatternCache } from "../src/index.js";
+import { quickLookup } from "../src/features.js";
 import { LEARN_LEVELS } from "../src/learn-manifest.js";
 import { translateFieldValue, VALUE_TRANSLATIONS } from "../src/field-translations.js";
 import { resetAudioCaches, NEURAL_VOICE_VERSION, audioVersion } from "../src/neural-voice.js";
@@ -360,6 +361,49 @@ test("a word that is not exact shows unique words starting with it as word-only 
   assert.equal(new Set(labels).size, labels.length, "a suggestion is repeated");
   // Coptic proper nouns are written with capital letters in the sheet (Ⲁⲃⲃⲁⲕⲟⲩⲙ), so compare case-insensitively.
   assert.ok(labels.every((label) => bareCoptic(label).toLowerCase().startsWith("ⲁⲃ")));
+});
+
+// Search punctuation: a word typed with a mark attached ("سلام؟", "سلام!",
+// "سلام.", "سلام،") must find the same record as the bare word, with the
+// reply unchanged; a bare mark must find nothing and never crash.
+async function searchText(query, chatId) {
+  const calls = [];
+  fakeTelegramApi(calls);
+  const response = await worker.fetch(updateRequest({ message: { text: query, chat: { id: chatId } } }), env);
+  assert.equal(response.status, 200);
+  return calls.find((call) => call.url.endsWith("/sendMessage"))?.payload?.text ?? "";
+}
+
+test("a word typed with trailing punctuation finds the same word as the bare word", async () => {
+  const bare = await searchText("سلام", 9101);
+  assert.match(bare, /<b>الكلمة:<\/b> سلام/u);
+  for (const [index, marked] of ["سلام؟", "سلام!", "سلام.", "سلام،", "سَلَام"].entries()) {
+    assert.equal(await searchText(marked, 9102 + index), bare, `${marked} must return the bare-word reply unchanged`);
+  }
+});
+
+test("a Coptic word typed with a trailing question mark finds the same word", async () => {
+  const bare = await searchText("ⲁⲅⲁⲡⲏ", 9110);
+  const marked = await searchText("ⲁⲅⲁⲡⲏ؟", 9111);
+  assert.match(bare, /<b>الكلمة:<\/b> ⲁⲅⲁⲡⲏ \(ⲧ\)/u);
+  assert.equal(marked, bare, "ⲁⲅⲁⲡⲏ؟ must return the bare-word reply unchanged");
+});
+
+test("a bare punctuation mark finds nothing and does not crash", async () => {
+  for (const [index, mark] of ["؟", "!"].entries()) {
+    const text = await searchText(mark, 9120 + index);
+    assert.ok(text.startsWith("لا توجد نتائج حالياً لهذه الكلمة."), `${mark} must show the no-result text`);
+  }
+});
+
+test("quickLookup finds a word typed with trailing punctuation", () => {
+  const bare = quickLookup("سلام");
+  assert.ok(bare);
+  assert.equal(bare.coptic, "ⲁⲥⲡⲁⲥⲙⲟⲥ (ⲡ)");
+  for (const marked of ["سلام؟", "سلام!", "سلام."]) assert.equal(quickLookup(marked)?.id, bare.id, `${marked} must find the same record`);
+  assert.equal(quickLookup("ⲁⲅⲁⲡⲏ؟")?.coptic, "ⲁⲅⲁⲡⲏ (ⲧ)");
+  assert.equal(quickLookup("؟"), null);
+  assert.equal(quickLookup("!"), null);
 });
 
 test("tapping a suggested word shows that word", async () => {

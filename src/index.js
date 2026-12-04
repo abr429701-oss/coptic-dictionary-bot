@@ -2029,6 +2029,17 @@ const MARK_CHARS_ALL = /[\u0300-\u036f\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u0
 const FOLD_CHARS = /[أإآٱىةὲέὶίὸόὼώὴήὰάὺύ`]/u;
 const FOLD_CHARS_ALL = /[أإآٱىةὲέὶίὸόὼώὴήὰάὺύ`]/gu;
 const FOLD_MAP = { ...ALEF_MAP, ...ACCENT_MAP, "`": "" };
+// Search punctuation: a word typed with a mark attached ("سلام؟", "peace!",
+// "ⲁⲅⲁⲡⲏ؟") must find the bare word. Punctuation is stripped from the
+// query AND from record fields (both sides go through normalize), so an
+// exact/prefix lookup still matches. Letters and digits are never stripped.
+// Parentheses are KEPT: sheet headwords carry gender/variant markers in
+// parens ("ⲁⲅⲁⲡⲏ (ⲧ)", 6,827 records) and bareHeadword() strips the
+// parenthesised group AFTER normalize — stripping "(" / ")" here would
+// turn the key into "ⲁⲅⲁⲡⲏ ⲧ" and break bare-word exact matches.
+const PUNCT_CHARS = /\p{P}/u;
+const PUNCT_CHARS_ALL = /\p{P}/gu;
+const stripSearchPunct = (text) => text.replace(PUNCT_CHARS_ALL, (char) => (char === "(" || char === ")") ? char : "");
 
 // Hot path (the search index normalizes ~130k words): plain Latin text skips every regex, other text only
 // runs the replacements it actually needs.
@@ -2049,8 +2060,13 @@ function normalize(value) {
 }
 function normalizeUncached(value) {
   const text = String(value ?? "");
-  if (PLAIN_ASCII.test(text)) return text.toLowerCase().replace(/\s+/gu, " ").trim();
+  if (PLAIN_ASCII.test(text)) {
+    let out = text.toLowerCase();
+    if (PUNCT_CHARS.test(out)) out = stripSearchPunct(out);
+    return out.replace(/\s+/gu, " ").trim();
+  }
   let out = text.normalize("NFKC").toLowerCase();
+  if (PUNCT_CHARS.test(out)) out = stripSearchPunct(out);
   if (MARK_CHARS.test(out)) out = out.replace(MARK_CHARS_ALL, "");
   if (FOLD_CHARS.test(out)) out = out.replace(FOLD_CHARS_ALL, (char) => FOLD_MAP[char] ?? "");
   return out.replace(/\s+/gu, " ").trim();

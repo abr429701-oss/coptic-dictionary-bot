@@ -12,15 +12,27 @@ function escapeHtml(value) {
   return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 const MARKS = /[\u0300-\u036f\u064b-\u065f\u0670\u06d6-\u06ed]/gu;
+// Search punctuation: a word typed with a mark attached ("سلام؟", "peace!")
+// must find the bare word, on the query side and the record side alike.
+const PUNCT_CHARS = /\p{P}/u;
+const PUNCT_CHARS_ALL = /\p{P}/gu;
+// Parentheses are KEPT: headwords carry gender/variant markers in parens
+// ("ⲁⲅⲁⲡⲏ (ⲧ)") and bareHeadword() strips the parenthesised group, so
+// "(" / ")" must survive normalization.
+const stripSearchPunct = (text) => text.replace(PUNCT_CHARS_ALL, (char) => (char === "(" || char === ")") ? char : "");
 // Pure-ASCII strings (backtick excluded on purpose: the slow path strips
 // it) need no NFKC, mark-stripping or Arabic folding — the fast path
 // below returns exactly what the full path would.
 const PLAIN_ASCII = /^[\x20-\x5f\x61-\x7e]*$/u;
 function normalize(value) {
   const text = String(value ?? "");
-  if (PLAIN_ASCII.test(text)) return text.toLowerCase().replace(/\s+/gu, " ").trim();
+  if (PLAIN_ASCII.test(text)) {
+    let out = text.toLowerCase();
+    if (PUNCT_CHARS.test(out)) out = stripSearchPunct(out);
+    return out.replace(/\s+/gu, " ").trim();
+  }
   return text.normalize("NFKC").toLowerCase()
-    .replace(MARKS, "").replace(/`/gu, "")
+    .replace(MARKS, "").replace(PUNCT_CHARS_ALL, (char) => (char === "(" || char === ")") ? char : "").replace(/`/gu, "")
     .replace(/[أإآٱ]/gu, "ا").replace(/ى/gu, "ي")
     .replace(/\s+/gu, " ").trim();
 }
