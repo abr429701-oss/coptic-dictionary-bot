@@ -430,7 +430,7 @@ async function sendRootMenus(env, chatId, userId = chatId) {
   // text must search the dictionary again instead of being read as a code,
   // a name or a phone number.
   const rootUser = await getUser(env, userId);
-  if (rootUser?.certAwaiting || rootUser?.getcodeStep || rootUser?.getcodeScreenshotAwaiting || rootUser?.copticNameAwaiting || rootUser?.translateAwaiting || rootUser?.oralQuiz || rootUser?.oralQuizBuild || rootUser?.oralQuizEdit) await saveUser(env, userId, { ...rootUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
+  if (rootUser?.certAwaiting || rootUser?.faqCertLevel || rootUser?.faqLearnLevel || rootUser?.getcodeStep || rootUser?.getcodeScreenshotAwaiting || rootUser?.copticNameAwaiting || rootUser?.translateAwaiting || rootUser?.oralQuiz || rootUser?.oralQuizBuild || rootUser?.oralQuizEdit) await saveUser(env, userId, { ...rootUser, certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
   const stored = await loadMenus(env);
   const roots = rootMenus(stored);
   if (!roots.length) {
@@ -448,7 +448,7 @@ async function sendRootMenus(env, chatId, userId = chatId) {
 // searches the dictionary instead of being read as a code or a menu tap.
 async function beginSearchMode(env, chatId, userId) {
   const searchUser = await getUser(env, userId);
-  if (searchUser?.certAwaiting || searchUser?.getcodeStep || searchUser?.getcodeScreenshotAwaiting || searchUser?.copticNameAwaiting || searchUser?.translateAwaiting || searchUser?.oralQuiz || searchUser?.oralQuizBuild || searchUser?.oralQuizEdit) await saveUser(env, userId, { ...searchUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
+  if (searchUser?.certAwaiting || searchUser?.faqCertLevel || searchUser?.faqLearnLevel || searchUser?.getcodeStep || searchUser?.getcodeScreenshotAwaiting || searchUser?.copticNameAwaiting || searchUser?.translateAwaiting || searchUser?.oralQuiz || searchUser?.oralQuizBuild || searchUser?.oralQuizEdit) await saveUser(env, userId, { ...searchUser, certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
   await setMenuNav(env, userId, null);
   await telegram(env, "sendMessage", { chat_id: chatId, text: "🔍 اكتب الكلمة للبحث في القاموس.", reply_markup: { remove_keyboard: true } });
 }
@@ -715,12 +715,25 @@ async function handleImportLearn(env, chatId, userId, text, ctx) {
   else await run;
 }
 
+// FAQ level choice (4 Dec 2026, direct entry): after a certificate /
+// learning question the user answers with a NUMBER — 1 or 2 (Western or
+// Arabic-Indic digits), or the level words themselves («المستوى الأول»,
+// «level one»). Anything else → null, and the caller re-sends the choice.
+function parseFaqLevelChoice(text) {
+  const digits = normalizeGetCodePhone(text);
+  if (digits === "1" || digits === "2") return digits;
+  const tokens = normalizeFaqText(text).split(" ");
+  if (tokens.includes("الاول") || tokens.includes("one") || tokens.includes("first")) return "1";
+  if (tokens.includes("الثاني") || tokens.includes("التاني") || tokens.includes("two") || tokens.includes("second")) return "2";
+  return null;
+}
+
 // Certificate flow (src/certificates.js): the level menu's last button
 // ("الحصول على شهادة ...") starts it; the next text the user sends is
 // their code, handled by the certAwaiting hook below.
 async function beginCertFlow(env, chatId, userId, level) {
   const user = await getUser(env, userId);
-  await saveUser(env, userId, { ...(user ?? {}), certAwaiting: level });
+  await saveUser(env, userId, { ...(user ?? {}), certAwaiting: level, faqCertLevel: undefined, faqLearnLevel: undefined });
   await telegram(env, "sendMessage", { chat_id: chatId, text: "أدخل الرقم الكودي. " });
 }
 async function handleCertCode(env, chatId, code, level) {
@@ -860,7 +873,7 @@ async function beginGetCodeFlow(env, chatId, userId) {
   // example screenshot photo, NO caption — the same two-message shape
   // as the success reply), so he resumes exactly where he stopped.
   if (user?.getcodeScreenshotName && user?.getcodeScreenshotCode) {
-    await saveUser(env, userId, { ...(user ?? {}), certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: true });
+    await saveUser(env, userId, { ...(user ?? {}), certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: true });
     const reply = buildGetCodeReply(user.getcodeScreenshotName, user.getcodeScreenshotCode);
     await telegram(env, "sendMessage", { chat_id: chatId, text: reply, disable_web_page_preview: true });
     try {
@@ -872,7 +885,7 @@ async function beginGetCodeFlow(env, chatId, userId) {
   }
   // No local record: ask PHONE FIRST (2026-11-28, cross-platform sync).
   // A registry hit greets immediately — the name question is never asked.
-  await saveUser(env, userId, { ...(user ?? {}), certAwaiting: undefined, getcodeStep: "phone", getcodeName: undefined, getcodeScreenshotAwaiting: undefined });
+  await saveUser(env, userId, { ...(user ?? {}), certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: "phone", getcodeName: undefined, getcodeScreenshotAwaiting: undefined });
   await telegram(env, "sendMessage", { chat_id: chatId, text: "📱 اكتب رقم موبايلك:" });
 }
 async function handleGetCodeStep(env, chatId, userId, text, user) {
@@ -1219,7 +1232,7 @@ async function startOralQuiz(env, chatId, userId, lessonId = null) {
   // Starting the quiz ends any other wait (cert/get-code/name/translate,
   // the quiz builder, and the dictionary-word recording
   // flows): the incoming voices belong to the quiz alone.
-  await saveUser(env, userId, { ...(user ?? {}), certAwaiting: undefined, getcodeStep: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, voiceRec: undefined, voicePick: undefined, adminFlow: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
+  await saveUser(env, userId, { ...(user ?? {}), certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, voiceRec: undefined, voicePick: undefined, adminFlow: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
   // Stop the previous attempt's poll so a stale open poll cannot be voted
   // on after the quiz restarted (best effort — a failed stop is harmless).
   if (previous?.pollMessageId) await telegram(env, "stopPoll", { chat_id: chatId, message_id: previous.pollMessageId }).catch(() => null);
@@ -1763,6 +1776,20 @@ Ebram Merzik
 // /share — السطر الختامي بعد الصورة: دعوة النشر والمشاركة.
 const SHARE_CLOSING_TEXT = "نرجو منك نشر ومشاركة البوست السابق في صفحتك وجروباتك ولكل احبائك ليستفيد الجميع من هذا العمل الضخم ❤️❤️😍";
 
+// The /links content itself (v2 announcement + poster + share line): the
+// announcement lists the download links for EVERY system — Android, iOS,
+// Windows, Mac (Apple Silicon + Intel), Linux, the website and the three
+// bots — so the FAQ download entry sends this whole content, never a
+// pointer to /links.
+async function sendLinksContent(env, chatId) {
+  await telegram(env, "sendMessage", { chat_id: chatId, text: SHARE_TEXT, parse_mode: "HTML", disable_web_page_preview: true });
+  const photoRes = await telegram(env, "sendPhoto", { chat_id: chatId, photo: SHARE_POSTER_URL });
+  if (!photoRes?.ok) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: `⚠️ عذراً، لم أتمكن من إرسال صورة الإعلان.\nالسبب من تليجرام: ${photoRes?.description ?? "unknown"}` });
+  }
+  await telegram(env, "sendMessage", { chat_id: chatId, text: SHARE_CLOSING_TEXT, disable_web_page_preview: true });
+}
+
 // ---- KHMI_NOFICATION watch (طلب المستخدم 27 نوفمبر 2026) ----
 // عند تسجيل جهاز جديد في تبويب KHMI_NOFICATION بورقة "coptic"، يبعت
 // البوت رسالة للأدمن. الفحص يشتغل من الـ cron كل 5 دقائق (scheduled)
@@ -2022,7 +2049,7 @@ function lazy(build) {
 import { audioUrl, audioVersion, prebuiltAudioUrl, fetchPrebuiltSpeech, isSingleWordOgg, NEURAL_VOICE_VERSION } from "./neural-voice.js";
 import { copticDateNow, alphabetText, letterStatsText, longestText, originsText, wordCountText, startsWithText, similarText, translateText, vocabText, startGuess, handleGuessReply } from "./features.js";
 import { transliterateNameToCoptic, copticNameReply } from "./coptic-name.js";
-import { matchFaq } from "./faq.js";
+import { matchFaq, normalizeFaqText, FAQ_CERT_LEVEL_TEXT, FAQ_LEARN_LEVEL_TEXT } from "./faq.js";
 import { formatTranslation, setReverseTarget } from "./translate.js";
 import { deepLink, shareTextForRecord, shareButtonText, sharePlainTextForRecord, shareLanguage, translationInLanguage, pickQuizV2Question, dailyQuizType, suggestSimilar, helpText, retentionText, opsText, recordById, levenshtein } from "./new-features.js";
 import { lookupCertificate, parseCertCsv } from "./certificates.js";
@@ -2088,7 +2115,7 @@ async function followMenuHit(env, chatId, userId, hit, reactMessageId = undefine
   // flow (the button's own action runs right after, so a cert/get-code
   // button re-sets its own flag itself).
   const hitUser = await getUser(env, userId);
-  if (hitUser?.certAwaiting || hitUser?.getcodeStep || hitUser?.getcodeScreenshotAwaiting || hitUser?.copticNameAwaiting || hitUser?.translateAwaiting || hitUser?.oralQuiz || hitUser?.oralQuizBuild || hitUser?.oralQuizEdit) await saveUser(env, userId, { ...hitUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
+  if (hitUser?.certAwaiting || hitUser?.faqCertLevel || hitUser?.faqLearnLevel || hitUser?.getcodeStep || hitUser?.getcodeScreenshotAwaiting || hitUser?.copticNameAwaiting || hitUser?.translateAwaiting || hitUser?.oralQuiz || hitUser?.oralQuizBuild || hitUser?.oralQuizEdit) await saveUser(env, userId, { ...hitUser, certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
   if (hit.kind === "admin") {
     await studio.handleCommand(env, chatId, userId);
     return true;
@@ -2910,6 +2937,13 @@ function copticKeyboardMarkup(reactMessageId = undefined) {
 function keyboardComposerText(word) {
   const shown = word ? word : KEYBOARD_EMPTY;
   return `\u2328\uFE0F لوحة المفاتيح القبطية\nاضغط على الحروف لتكوين الكلمة، ثم اضغط \u2705 بحث.\n\n${KEYBOARD_WORD_PREFIX}${shown}\n\n\u232B حذف آخر حرف • \uD83D\uDDD1 مسح الكلمة • \u274C إغلاق`;
+}
+// The Coptic keyboard composer itself (same as /keyboard): the composer
+// text with the letter buttons. The FAQ keyboard entry calls this
+// directly instead of pointing at /keyboard.
+async function openCopticKeyboard(env, chatId, messageId) {
+  if (!await featureEnabled(env, "keyboard")) { await telegram(env, "sendMessage", { chat_id: chatId, text: "⌨️ لوحة المفاتيح القبطية معطلة حاليًا من قبل الأدمن." }); return; }
+  await telegram(env, "sendMessage", { chat_id: chatId, text: keyboardComposerText(""), reply_markup: copticKeyboardMarkup(messageId) });
 }
 function extractKeyboardWord(text) {
   const line = String(text ?? "").split("\n").find((l) => l.startsWith(KEYBOARD_WORD_PREFIX));
@@ -8530,8 +8564,7 @@ async function handleUpdate(update, env, ctx) {
     : null;
   const known = await registerPromise;
   if (text === "⌨️ الكيبورد القبطي" || text === "/keyboard" || text === "/kbd" || text === "/k") {
-    if (!await featureEnabled(env, "keyboard")) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "⌨️ لوحة المفاتيح القبطية معطلة حاليًا من قبل الأدمن." }); return; }
-    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: keyboardComposerText(""), reply_markup: copticKeyboardMarkup(message.message_id) });
+    await openCopticKeyboard(env, message.chat.id, message.message_id);
     return;
   }
   if (isAdmin(env, userId) && ["group", "supergroup"].includes(message.chat.type)
@@ -8563,7 +8596,7 @@ async function handleUpdate(update, env, ctx) {
     // cert/get-code flow, like tapping any other menu button.
     if (text === "⏮ السابق" || text === "التالي ⏭") {
       const navUser = await getUser(env, userId);
-      if (navUser?.certAwaiting || navUser?.getcodeStep || navUser?.getcodeScreenshotAwaiting || navUser?.copticNameAwaiting || navUser?.translateAwaiting || navUser?.oralQuiz || navUser?.oralQuizBuild || navUser?.oralQuizEdit) await saveUser(env, userId, { ...navUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
+      if (navUser?.certAwaiting || navUser?.faqCertLevel || navUser?.faqLearnLevel || navUser?.getcodeStep || navUser?.getcodeScreenshotAwaiting || navUser?.copticNameAwaiting || navUser?.translateAwaiting || navUser?.oralQuiz || navUser?.oralQuizBuild || navUser?.oralQuizEdit) await saveUser(env, userId, { ...navUser, certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
       const level = LEARN_LEVELS.find((l) => l.lessons.some((x) => x.id === navUser?.lastLessonId));
       const idx = level ? level.lessons.findIndex((x) => x.id === navUser?.lastLessonId) : -1;
       const sibling = idx >= 0 ? level.lessons[idx + (text === "التالي ⏭" ? 1 : -1)] : null;
@@ -8753,7 +8786,7 @@ async function handleUpdate(update, env, ctx) {
       const itemUser = await getUser(env, userId);
       const lesson = findLearnLesson(itemUser?.lastLessonId);
       if (!lesson) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "افتح درس الأول من القائمة، وبعدين اضغط الزر." }); return; }
-      if (itemUser?.certAwaiting || itemUser?.getcodeStep || itemUser?.getcodeScreenshotAwaiting || itemUser?.copticNameAwaiting || itemUser?.translateAwaiting) await saveUser(env, userId, { ...itemUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined });
+      if (itemUser?.certAwaiting || itemUser?.faqCertLevel || itemUser?.faqLearnLevel || itemUser?.getcodeStep || itemUser?.getcodeScreenshotAwaiting || itemUser?.copticNameAwaiting || itemUser?.translateAwaiting) await saveUser(env, userId, { ...itemUser, certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined });
       const { lessonKeyboard: attachKeyboard } = await lessonKeyboards(env, userId, lesson);
       if (text === LESSON_ORAL_BUTTON) {
         if (!lessonHasOral(lesson)) { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: ORAL_LESSON_HAS_NO_ORAL_TEXT, reply_markup: attachKeyboard }); return; }
@@ -8796,7 +8829,7 @@ async function handleUpdate(update, env, ctx) {
       const backLesson = findLearnLesson(backUser?.lastLessonId);
       const backLevel = backLesson ? LEARN_LEVELS.find((l) => l.lessons.some((x) => x.id === backLesson.id)) : null;
       if (backLesson && backLevel && (await menuNavOf(env, userId, known)) === backLevel.id) {
-        if (backUser?.certAwaiting || backUser?.getcodeStep || backUser?.getcodeScreenshotAwaiting || backUser?.copticNameAwaiting || backUser?.translateAwaiting) await saveUser(env, userId, { ...backUser, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, lastLessonId: undefined });
+        if (backUser?.certAwaiting || backUser?.faqCertLevel || backUser?.faqLearnLevel || backUser?.getcodeStep || backUser?.getcodeScreenshotAwaiting || backUser?.copticNameAwaiting || backUser?.translateAwaiting) await saveUser(env, userId, { ...backUser, certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, lastLessonId: undefined });
         else await saveUser(env, userId, { ...backUser, lastLessonId: undefined });
         await openReplyMenu(env, message.chat.id, userId, backLevel.id);
         return;
@@ -9488,7 +9521,7 @@ async function handleUpdate(update, env, ctx) {
     // A student typing it gets no reply at all (general section below).
     if (text === "/addquiz") {
       const buildUser = await getUser(env, userId);
-      await saveUser(env, userId, { ...(buildUser ?? {}), certAwaiting: undefined, getcodeStep: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, voiceRec: undefined, voicePick: undefined, adminFlow: undefined, oralQuiz: undefined, oralQuizBuild: newBuildState(), oralQuizEdit: undefined });
+      await saveUser(env, userId, { ...(buildUser ?? {}), certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, voiceRec: undefined, voicePick: undefined, adminFlow: undefined, oralQuiz: undefined, oralQuizBuild: newBuildState(), oralQuizEdit: undefined });
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "🎙 اختار الدرس اللي عايز تضيف له اختبار شفوي:", reply_markup: buildLessonPickerKeyboard() });
       return;
     }
@@ -9502,7 +9535,7 @@ async function handleUpdate(update, env, ctx) {
       for (const option of oralQuizLessonOptions()) {
         if (await quizHasData(store, option.id)) options.push(option);
       }
-      await saveUser(env, userId, { ...(editUser ?? {}), certAwaiting: undefined, getcodeStep: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, voiceRec: undefined, voicePick: undefined, adminFlow: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: newEditState() });
+      await saveUser(env, userId, { ...(editUser ?? {}), certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, voiceRec: undefined, voicePick: undefined, adminFlow: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: newEditState() });
       if (!options.length) {
         await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "لسه مفيش اختبار شفوي لأي درس — ضيف واحد بـ /addquiz." });
         return;
@@ -9623,7 +9656,7 @@ async function handleUpdate(update, env, ctx) {
       return;
     }
     const user = known ?? await getUser(env, userId);
-    if (user?.certAwaiting || user?.getcodeStep || user?.getcodeScreenshotAwaiting || user?.copticNameAwaiting || user?.translateAwaiting || user?.oralQuiz || user?.oralQuizBuild || user?.oralQuizEdit) await saveUser(env, userId, { ...user, certAwaiting: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
+    if (user?.certAwaiting || user?.faqCertLevel || user?.faqLearnLevel || user?.getcodeStep || user?.getcodeScreenshotAwaiting || user?.copticNameAwaiting || user?.translateAwaiting || user?.oralQuiz || user?.oralQuizBuild || user?.oralQuizEdit) await saveUser(env, userId, { ...user, certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
     // Referral link tracking: /start <campaign> remembers the source for new users.
     const startParam = text.startsWith("/start ") ? text.slice(7).trim() : "";
     // v2: deep link /start word_<id> opens that word directly (shared from a result).
@@ -9676,22 +9709,12 @@ async function handleUpdate(update, env, ctx) {
   // /share — إعلان النسخة الثانية: النص أولًا، ثم الصورة، ثم سطر
   // الدعوة للنشر (طلب المستخدم 25 نوفمبر 2026).
   if (text === "/share") {
-    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: SHARE_TEXT, parse_mode: "HTML", disable_web_page_preview: true });
-    const photoRes = await telegram(env, "sendPhoto", { chat_id: message.chat.id, photo: SHARE_POSTER_URL });
-    if (!photoRes?.ok) {
-      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: `⚠️ عذراً، لم أتمكن من إرسال صورة الإعلان.\nالسبب من تليجرام: ${photoRes?.description ?? "unknown"}` });
-    }
-    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: SHARE_CLOSING_TEXT, disable_web_page_preview: true });
+    await sendLinksContent(env, message.chat.id);
     return;
   }
   // /links — نفس إعلان النسخة الثانية مثل /share: النص أولًا، ثم الصورة، ثم سطر الدعوة للنشر.
   if (text === "/links") {
-    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: SHARE_TEXT, parse_mode: "HTML", disable_web_page_preview: true });
-    const photoRes = await telegram(env, "sendPhoto", { chat_id: message.chat.id, photo: SHARE_POSTER_URL });
-    if (!photoRes?.ok) {
-      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: `⚠️ عذراً، لم أتمكن من إرسال صورة الإعلان.\nالسبب من تليجرام: ${photoRes?.description ?? "unknown"}` });
-    }
-    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: SHARE_CLOSING_TEXT, disable_web_page_preview: true });
+    await sendLinksContent(env, message.chat.id);
     return;
   }
   if (text === "/stopbroadcast") {
@@ -9711,6 +9734,7 @@ async function handleUpdate(update, env, ctx) {
     if (user?.getcodeStep) { await saveUser(env, userId, { ...user, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined }); await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ تم إلغاء الحصول على الرقم الكودي." }); return; }
     if (user?.getcodeScreenshotAwaiting) { await saveUser(env, userId, { ...user, getcodeScreenshotAwaiting: undefined }); await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ تم إلغاء الحصول على الرقم الكودي." }); return; }
     if (user?.copticNameAwaiting) { await saveUser(env, userId, { ...user, copticNameAwaiting: undefined }); await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ تم إلغاء كتابة الاسم بالقبطية." }); return; }
+    if (user?.faqCertLevel || user?.faqLearnLevel) { await saveUser(env, userId, { ...user, faqCertLevel: undefined, faqLearnLevel: undefined }); await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ تم إلغاء العملية الحالية." }); return; }
     if (user?.translateAwaiting) { await saveUser(env, userId, { ...user, translateAwaiting: undefined }); await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ تم إلغاء الترجمة." }); return; }
     if (user?.oralQuizEdit) {
       await saveUser(env, userId, { ...user, oralQuizEdit: undefined });
@@ -10135,6 +10159,32 @@ async function handleUpdate(update, env, ctx) {
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: reply });
       return;
     }
+    // FAQ level choice: the user asked for a certificate / learning and
+    // this text is their 1/2 answer. A valid choice enters the flow
+    // (cert → beginCertFlow, learning → that level's lesson menu);
+    // anything else re-sends the choice and the wait stays open.
+    if (user?.faqCertLevel) {
+      const level = parseFaqLevelChoice(text);
+      if (level) {
+        await saveUser(env, userId, { ...user, faqCertLevel: undefined });
+        patchRegisteredCache(userId, { faqCertLevel: undefined });
+        await beginCertFlow(env, message.chat.id, userId, level === "1" ? "0" : "1");
+        return;
+      }
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: FAQ_CERT_LEVEL_TEXT });
+      return;
+    }
+    if (user?.faqLearnLevel) {
+      const level = parseFaqLevelChoice(text);
+      if (level) {
+        await saveUser(env, userId, { ...user, faqLearnLevel: undefined });
+        patchRegisteredCache(userId, { faqLearnLevel: undefined });
+        await openReplyMenu(env, message.chat.id, userId, level === "1" ? "m_learn_l1" : "m_learn_l2");
+        return;
+      }
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: FAQ_LEARN_LEVEL_TEXT });
+      return;
+    }
     // /translate: the admin sent /translate and this text is their sentence.
     // Persistent session: the state stays set after the reply, so the next
     // message is translated too; it ends only on /cancel, /menu or /start.
@@ -10151,13 +10201,12 @@ async function handleUpdate(update, env, ctx) {
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: formatTranslation(text) });
       return;
     }
-    // FAQ auto-answer (4 Dec 2026, user order; src/faq.js): a student's
-    // question about a specific thing gets a pointer to the command/button
-    // that reaches it. Runs AFTER the first-time name gate and every open
-    // session above, BEFORE the dictionary search below — so a question
-    // typed as a name, a cert/get-code/copticname/translate answer, or a
-    // quiz reply is never mistaken for an FAQ question. Plain text reply,
-    // no buttons, no admin-contact fallback. No match → current behavior.
+    // FAQ direct entry (4 Dec 2026, user order; src/faq.js): a student's
+    // question takes him DIRECTLY into the thing — no «اكتب الأمر» anywhere.
+    // Runs AFTER the first-time name gate and every open session above,
+    // BEFORE the dictionary search below — so a question typed as a name,
+    // a cert/get-code/copticname/translate answer, or a quiz reply is
+    // never mistaken for an FAQ question. No match → current behavior.
     const faq = matchFaq(text);
     if (faq) {
       if (faq.id === "translateOneWord" || faq.id === "meaningWord") {
@@ -10169,8 +10218,65 @@ async function handleUpdate(update, env, ctx) {
         await sendSearch(env, message.chat.id, faq.word, 0, undefined, ctx, message.message_id);
         return;
       }
-      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: faq.answer });
-      return;
+      if (faq.id === "translatePhrase") {
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: faq.answer });
+        return;
+      }
+      if (faq.id === "getcode") {
+        await beginGetCodeFlow(env, message.chat.id, userId);
+        return;
+      }
+      if (faq.id === "certificate") {
+        await saveUser(env, userId, { ...(user ?? {}), faqCertLevel: true });
+        patchRegisteredCache(userId, { faqCertLevel: true });
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: FAQ_CERT_LEVEL_TEXT });
+        return;
+      }
+      if (faq.id === "learning") {
+        await saveUser(env, userId, { ...(user ?? {}), faqLearnLevel: true });
+        patchRegisteredCache(userId, { faqLearnLevel: true });
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: FAQ_LEARN_LEVEL_TEXT });
+        return;
+      }
+      if (faq.id === "name") {
+        // A name in the message → the Coptic name itself, at once.
+        if (faq.name) {
+          const reply = copticNameReply(faq.name);
+          if (reply) {
+            await telegram(env, "sendMessage", { chat_id: message.chat.id, text: reply });
+            return;
+          }
+        }
+        // No name in the message («عايز اسمي») → the registered name.
+        if (user?.name) {
+          const reply = copticNameReply(user.name);
+          if (reply) {
+            await telegram(env, "sendMessage", { chat_id: message.chat.id, text: reply });
+            return;
+          }
+        }
+        // No name anywhere → ask for the name directly (a prompt, not a
+        // pointer — the existing copticNameAwaiting flow).
+        await saveUser(env, userId, { ...(user ?? {}), copticNameAwaiting: true });
+        patchRegisteredCache(userId, { copticNameAwaiting: true });
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✍️ اكتب اسمك بالعربي أو بالإنجليزي:" });
+        return;
+      }
+      if (faq.id === "botinfo") {
+        // Main menu (user 4 Dec ~06:30): the /start menu itself — the
+        // welcome (photo + main reply keyboard) and the commands list.
+        await sendWelcome(env, message.chat.id, user?.name ?? displayName(message.from));
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: await buildCommandsHelpText(env, userId), parse_mode: "HTML", disable_web_page_preview: true });
+        return;
+      }
+      if (faq.id === "download") {
+        await sendLinksContent(env, message.chat.id);
+        return;
+      }
+      if (faq.id === "keyboard") {
+        await openCopticKeyboard(env, message.chat.id, message.message_id);
+        return;
+      }
     }
     // ---- ميزات القاموس الجديدة (src/features.js — كلها من بيانات القاموس المرفقة الحقيقية) ----
     if (text === "/copticdate") { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: copticDateNow(new Date()), parse_mode: "HTML" }); return; }

@@ -1,10 +1,33 @@
-// FAQ auto-answer — Telegram only (4 Dec 2026, user order).
+// FAQ direct entry — Telegram only (4 Dec 2026, user order).
 //
-// A student's question about a specific thing gets a POINTER: which
-// command/button reaches it. The answers below are the user's approved
-// wording — apply AS-IS, do not reword. RULE (user 4 Dec ~06:02): there
-// is NO pressing — no «اضغط» in ANY answer. Every pointer is
-// «اكتب الأمر /X» (+ «واختار Y» where a choice follows).
+// A student's question about a specific thing takes him DIRECTLY into
+// it — never «اكتب الأمر /X». The matcher (matchFaq) still detects ALL
+// intents built so far (Arabic + EN/DE/FR + typos + dialects +
+// code-switching + name-need + meaning + translate); the CALLER
+// (src/index.js, handleUpdate) enters the flow instead of sending a
+// pointer:
+// - getcode → beginGetCodeFlow (phone step; registry hit greets at once)
+// - certificate → level choice by number, then the existing cert flow
+// - learning → level choice by number, then that level's lesson menu
+// - name → the Coptic name itself (copticNameReply); no name in the
+//   message → the registered name, else ask for the name directly
+// - botinfo → the MAIN MENU itself (sendWelcome + buildCommandsHelpText)
+// - download → the full /links content (announcement + poster + share line)
+// - keyboard → the Coptic keyboard composer itself
+// - translatePhrase → «الخاصية دي غير متاحة» (already a direct answer)
+// - translateOneWord / meaningWord → the dictionary search for the word
+//
+// RULE (user 4 Dec ~06:02): there is NO pressing — no «اضغط» in ANY
+// user-facing FAQ text, and no «اكتب الأمر» in any FAQ response anymore.
+//
+// THE SLASH RULE (user 4 Dec ~06:30): a command only counts WITH its
+// leading «/». A bare command name typed without the slash («start»,
+// «links», «getcode», «learnhere», «copticname», «keyboard», «menu»)
+// is a dictionary word («start» IS in the dictionary) and must fall
+// through to the dictionary search — it matches NO intent, not even
+// through the typo fallback («getcode» holds both «code» and «get» as
+// substrings). Natural-language questions («عايز الكود») never needed
+// a slash and are unaffected.
 //
 // The matcher understands the same questions in Arabic (Egyptian + the
 // main dialects: Levantine بدي/وين، Gulf ابغى/شلون، Maghrebi بغيت/
@@ -42,21 +65,21 @@
 // Guardrails (all in matchFaq):
 // - commands (/...) and exact reply-keyboard button taps never match;
 // - a bare single word never matches (it could be a dictionary lookup) —
-//   except a bare «ترجم», which is a request with 0 content words → A8,
-//   and bare COMMAND names («getcode», «learnhere», «start»…), which
-//   are not dictionary words and point to the command;
+//   except a bare «ترجم», which is a request with 0 content words → A8;
+// - bare command names («start», «links», «getcode» …) never match —
+//   the slash rule above;
 // - a bare intent word + «؟»/«?» («الكود؟», «code?») is a question
 //   about that thing, not a lookup — but only the closed list in
 //   QUESTION_WORDS («سلام؟» stays a lookup);
 // - «معني»/«يعني» block single-word triggers (e.g. «معني درس» stays a
 //   dictionary lookup); multi-word feature phrases («رقم كودي»، «قواعد
-//   نطق» …) still match, because they name a feature, not a headword;
+//   نطق» …) still match, because they name a feature, not a headword);
 // - «كلمه» blocks the bare «نطق» trigger («ايه نطق كلمه X» asks how one
 //   specific word sounds — that is the dictionary, not the lessons).
 //
-// Check order: word+«؟» first, then bare command names, then translate
-// (it returns the word for one word), then meaning extraction, then
-// getcode, certificate, learning, botinfo, download, keyboard, name,
+// Check order: word+«؟» first, then the slash-rule blocklist, then
+// translate (it returns the word for one word), then meaning extraction,
+// then getcode, certificate, learning, botinfo, download, keyboard, name,
 // then the typo/missing-space fallback. Certificate precedes learning
 // on purpose: «عايز شهاده المستوي الاول» is a certificate ask that
 // also contains the level phrase «المستوي الاول» — the certificate
@@ -67,15 +90,17 @@
 // are consumed earlier in handleUpdate, so they never reach matchFaq.
 
 export const FAQ_ANSWERS = {
-  getcode: "للحصول على الرقم الكودي اكتب الأمر /getcode واتبع الخطوات",
-  learning: "اكتب الأمر /learnhere واختار المستوى الأول — 17 درس، والتاني 10 دروس",
-  botinfo: "اكتب الأمر /start وهتلاقي كل اللي البوت بيعمله",
-  download: "اكتب الأمر /links وهتلاقي روابط التحميل لكل الأجهزة",
-  certificate: "اكتب الأمر /learnhere واختار المستوى والشهادة واكتب الرقم الكودي",
-  keyboard: "اكتب الأمر /keyboard",
-  name: "اكتب الأمر /copticname واكتب الاسم",
   translatePhrase: "الخاصية دي غير متاحة",
 };
+
+// Level choice by number (certificate + learning direct entry): the user
+// answers 1 or 2 and the caller enters that level's flow. No «اضغط»,
+// no «اكتب الأمر» — the number itself is the choice.
+export const FAQ_CERT_LEVEL_TEXT =
+  "اختار المستوى للشهادة:\n1 — المستوى الأول\n2 — المستوى الثاني";
+export const FAQ_LEARN_LEVEL_TEXT =
+  "اختار المستوى:\n1 — المستوى الأول\n2 — المستوى الثاني";
+
 
 // Exact reply-keyboard tap texts (defense in depth — handleUpdate consumes
 // these before the FAQ point, but the matcher must never answer them).
@@ -697,16 +722,15 @@ const QUESTION_WORDS = {
   "link": "download", "الرابط": "download", "رابط": "download",
 };
 
-// Bare command names typed without the slash («getcode») are not
-// dictionary words — point to the command, like the command itself.
-const BARE_COMMANDS = {
-  getcode: "getcode",
-  learnhere: "learning", menu: "learning",
-  copticname: "name",
-  links: "download",
-  start: "botinfo",
-  keyboard: "keyboard",
-};
+// The slash rule (user 4 Dec ~06:30): a command only counts WITH its
+// leading «/». A bare command name typed without the slash («start»,
+// «links», «getcode» …) is a dictionary word and must fall through to
+// the dictionary search — «start» is IN the dictionary, so it has to
+// search. Natural-language questions («عايز الكود») never needed a
+// slash and are unaffected.
+const BARE_COMMAND_NAMES = new Set([
+  "getcode", "learnhere", "menu", "copticname", "links", "start", "keyboard",
+]);
 
 // ---------------------------------------------------------------------------
 // Second-chance pass for typos and missing spaces («الكوود»,
@@ -741,22 +765,22 @@ function matchFallback(normalized, tokens) {
   if (
     joinedHasPhrase(joined, GETCODE_PHRASES) ||
     joinedWordContext(joined, GETCODE_WORDS, GETCODE_CONTEXT)
-  ) return { id: "getcode", answer: FAQ_ANSWERS.getcode };
+  ) return { id: "getcode" };
   // 2. certificate
   if (
     joinedHasPhrase(joined, CERTIFICATE_PHRASES) ||
     joinedWordContext(joined, CERTIFICATE_WORDS, CERTIFICATE_CONTEXT)
-  ) return { id: "certificate", answer: FAQ_ANSWERS.certificate };
+  ) return { id: "certificate" };
   // 3. learning
   if (
     joinedHasPhrase(joined, LEARNING_PHRASES) ||
     joinedWordContext(joined, LEARNING_WORDS, LEARNING_CONTEXT)
-  ) return { id: "learning", answer: FAQ_ANSWERS.learning };
+  ) return { id: "learning" };
   // 4. bot-info
   if (
     joinedHasPhrase(joined, BOTINFO_PHRASES) ||
     joinedWordContext(joined, BOTINFO_WORDS, BOTINFO_CONTEXT)
-  ) return { id: "botinfo", answer: FAQ_ANSWERS.botinfo };
+  ) return { id: "botinfo" };
   // 5. download
   if (
     joinedHasPhrase(joined, DOWNLOAD_PHRASES) ||
@@ -765,7 +789,7 @@ function matchFallback(normalized, tokens) {
       joinedHasWord(joined, DOWNLOAD_CONTEXT)) ||
     (joinedHasWord(joined, ["لينك", "رابط", "link", "lien", "links", "liens"]) &&
       joinedHasWord(joined, ["تحميل", "تطبيق", "برنامج", "app", "download", "telechargement", "herunterladen"]))
-  ) return { id: "download", answer: FAQ_ANSWERS.download };
+  ) return { id: "download" };
   // 6. keyboard
   if (
     joinedHasPhrase(joined, KEYBOARD_PHRASES) ||
@@ -773,7 +797,7 @@ function matchFallback(normalized, tokens) {
     (joinedHasWord(joined, ["اكتب", "اكتبلي", "اكتبي", "write", "type", "schreiben", "schreib", "ecrire", "ecris"]) &&
       joinedHasWord(joined, ["بالقبطي", "قبطي", "قبطيه", "بالحروف", "coptic", "koptisch", "copte"]) &&
       !joinedHasWord(joined, NAME_WORDS))
-  ) return { id: "keyboard", answer: FAQ_ANSWERS.keyboard };
+  ) return { id: "keyboard" };
   // 7. name (the thing-noun guardrail reads the real tokens, whole-word,
   // so «بوتروس» never trips on «بوت»).
   if (
@@ -787,11 +811,11 @@ function matchFallback(normalized, tokens) {
     (joinedHasWord(joined, NAME_NEED_VERBS.filter((verb) => !NAME_WORDS.includes(verb))) &&
       joinedHasWord(joined, NAME_WORDS) &&
       !hasWord(tokens, THING_NOUNS))
-  ) return { id: "name", answer: FAQ_ANSWERS.name };
+  ) return { id: "name" };
   return null;
 }
 
-export function matchFaq(text) {
+function matchFaqInner(text) {
   const raw = String(text ?? "").trim();
   if (!raw) return null;
   if (raw.startsWith("/")) return null;
@@ -812,12 +836,10 @@ export function matchFaq(text) {
   const tokens = tokensOf(normalized);
   if (!tokens.length) return null;
 
-  // Bare command names typed without the slash («getcode», «learnhere»,
-  // «start») are not dictionary words — point to the command.
-  if (tokens.length === 1 && BARE_COMMANDS[tokens[0]]) {
-    const id = BARE_COMMANDS[tokens[0]];
-    return { id, answer: FAQ_ANSWERS[id] };
-  }
+  // Slash rule: a bare command name (no «/») is a dictionary word —
+  // it must NOT match any intent, not even through the typo fallback
+  // below («getcode» holds both «code» and «get» as substrings).
+  if (tokens.length === 1 && BARE_COMMAND_NAMES.has(tokens[0])) return null;
 
   // --- Translate first: it can return null early (one word → dictionary).
   // A dictionary question wins over a translate verb that is not first
@@ -846,14 +868,14 @@ export function matchFaq(text) {
       // unless the other word names a thing («ترجم اسم الكتاب» → A8).
       const isNameContentWord = (token) => hasWord([token], NAME_WORDS);
       if (content.length === 1 && isNameContentWord(content[0])) {
-        return { id: "name", answer: FAQ_ANSWERS.name };
+        return { id: "name" };
       }
       if (
         content.length === 2 &&
         content.some(isNameContentWord) &&
         !content.some((token) => hasWord([token], THING_NOUNS))
       ) {
-        return { id: "name", answer: FAQ_ANSWERS.name };
+        return { id: "name" };
       }
       if (content.length !== 1) {
         return { id: "translatePhrase", answer: FAQ_ANSWERS.translatePhrase };
@@ -881,7 +903,7 @@ export function matchFaq(text) {
     hasAnyPhrase(tokens, GETCODE_PHRASES) ||
     wordContextMatch(tokens, GETCODE_WORDS, GETCODE_CONTEXT)
   ) {
-    return { id: "getcode", answer: FAQ_ANSWERS.getcode };
+    return { id: "getcode" };
   }
 
   // --- 2. certificate (before learning: see the order note above) ---
@@ -889,7 +911,7 @@ export function matchFaq(text) {
     hasAnyPhrase(tokens, CERTIFICATE_PHRASES) ||
     wordContextMatch(tokens, CERTIFICATE_WORDS, CERTIFICATE_CONTEXT)
   ) {
-    return { id: "certificate", answer: FAQ_ANSWERS.certificate };
+    return { id: "certificate" };
   }
 
   // --- 3. learning / levels / pronunciation rules ---
@@ -899,7 +921,7 @@ export function matchFaq(text) {
       !(hasWord(tokens, ["نطق", "انطق", "pronounce", "pronunciation", "aussprache", "prononciation", "prononcer"]) &&
         hasWord(tokens, ["كلمه", "word", "wort", "mot"])))
   ) {
-    return { id: "learning", answer: FAQ_ANSWERS.learning };
+    return { id: "learning" };
   }
 
   // --- 4. what can the bot do / is it a bot or a person / its name ---
@@ -908,7 +930,7 @@ export function matchFaq(text) {
     wordContextMatch(tokens, BOTINFO_WORDS, BOTINFO_CONTEXT) ||
     (hasWord(tokens, ["اسمك"]) && hasWord(tokens, ["ايه"]) && !isDictionaryQuestion(tokens))
   ) {
-    return { id: "botinfo", answer: FAQ_ANSWERS.botinfo };
+    return { id: "botinfo" };
   }
 
   // --- 5. app download ---
@@ -921,7 +943,7 @@ export function matchFaq(text) {
     (hasWord(tokens, ["لينك", "رابط", "link", "lien", "links", "liens"]) &&
       hasWord(tokens, ["تحميل", "تطبيق", "برنامج", "app", "download", "telechargement", "herunterladen"]))
   ) {
-    return { id: "download", answer: FAQ_ANSWERS.download };
+    return { id: "download" };
   }
 
   // --- 6. Coptic keyboard ---
@@ -936,7 +958,7 @@ export function matchFaq(text) {
       hasWord(tokens, ["بالقبطي", "قبطي", "قبطيه", "بالحروف", "coptic", "koptisch", "copte"]) &&
       !hasWord(tokens, NAME_WORDS))
   ) {
-    return { id: "keyboard", answer: FAQ_ANSWERS.keyboard };
+    return { id: "keyboard" };
   }
 
   // --- 7. write my name in Coptic ---
@@ -961,9 +983,65 @@ export function matchFaq(text) {
       hasWord(tokens, NAME_WORDS) &&
       !hasWord(tokens, THING_NOUNS))
   ) {
-    return { id: "name", answer: FAQ_ANSWERS.name };
+    return { id: "name" };
   }
 
   // Second-chance pass: typos and missing spaces («الكوود»، «عايزاتعلم»).
   return matchFallback(normalized, tokens);
+}
+
+// ---------------------------------------------------------------------------
+// Name extraction for the name intent: the one content word left after
+// removing every framing word (want/need verbs, «اسم»/«name», «بالقبطي»,
+// translate words, language words, articles, pronouns). «محتاج اسم
+// مينا» → «مينا»; «عايز اسمي» → null (no name in the message — the
+// caller falls back to the registered name, else asks directly).
+// Possessive/kinship words («اسمي», «امي», «ابي») are framing, not names.
+// The clitic check strips a leading «و» and the article prefixes
+// («ال»/«بال»/«لل») only to TEST membership — the returned name is the
+// original token, so a real name starting with «و» («وليد») or «ب»
+// («باسم») is never corrupted.
+// ---------------------------------------------------------------------------
+const NAME_EXTRACT_SKIP = new Set([
+  ...NAME_VERBS, ...NAME_WORDS, ...NAME_POSSESSIVE, ...NAME_COPTIC_WORDS,
+  ...NAME_NEED_VERBS, ...WANT, ...HOW,
+  "حروف", "حرف", "ده", "دي", "دا",
+  "the", "a", "an", "my", "me", "i",
+  "den", "der", "die", "das", "dem", "des", "ein", "eine", "einen", "einer", "einem",
+  "meinen", "mein", "meine", "meiner",
+  "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses",
+  "le", "la", "les", "du", "de", "au", "aux", "en", "a",
+  "auf", "in", "zu", "von", "pour", "avec",
+  "j", "ai", "je", "tu", "il", "elle", "nous", "vous", "ils", "elles",
+  "ich", "er", "sie", "es", "wir", "ihr", "mich", "dich", "mir", "dir",
+  "bitte", "please", "s", "te",
+]);
+const stripNameClitic = (token) => {
+  const noWaw = token.startsWith("و") ? token.slice(1) : token;
+  return noWaw.replace(/^(بال|لل|ال)/u, "");
+};
+function isNameExtractSkip(token) {
+  if (NAME_EXTRACT_SKIP.has(token) || NAME_EXTRACT_SKIP.has(stripNameClitic(token))) return true;
+  if (isTranslateWord(token) || isTranslateNoun(token)) return true;
+  if (isLanguageWord(token)) return true;
+  return false;
+}
+export function extractFaqName(tokens) {
+  const content = (tokens ?? []).filter((token) => !isNameExtractSkip(token));
+  if (content.length !== 1) return null;
+  const raw = content[0];
+  if (!/[\p{L}]/u.test(raw) || raw.length < 2) return null;
+  if (hasWord([raw], THING_NOUNS)) return null;
+  // Latin names go out capitalized («mina» → «Mina») so the
+  // transliterator capitalizes the Coptic first letter, like known names.
+  return /^[a-z]/u.test(raw) ? raw[0].toUpperCase() + raw.slice(1) : raw;
+}
+
+// The matcher itself only detects the name intent; the extracted name
+// rides on the result so the caller can answer with the Coptic name
+// directly instead of pointing at /copticname.
+export function matchFaq(text) {
+  const result = matchFaqInner(text);
+  if (!result || result.id !== "name") return result;
+  return { ...result, name: extractFaqName(tokensOf(normalizeFaqText(text))) };
 }
