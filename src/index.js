@@ -2074,6 +2074,7 @@ import { audioUrl, audioVersion, prebuiltAudioUrl, fetchPrebuiltSpeech, isSingle
 import { copticDateNow, alphabetText, letterStatsText, longestText, originsText, wordCountText, startsWithText, similarText, translateText, vocabText, startGuess, handleGuessReply } from "./features.js";
 import { transliterateNameToCoptic, copticNameReply } from "./coptic-name.js";
 import { matchFaq, normalizeFaqText, FAQ_CERT_LEVEL_TEXT, FAQ_LEARN_LEVEL_TEXT } from "./faq.js";
+import { parseEmojiOnly, resolveEmojiWord, emojiFallbackReply } from "./emoji-reply.js";
 import { formatTranslation, setReverseTarget } from "./translate.js";
 import { deepLink, shareTextForRecord, shareButtonText, sharePlainTextForRecord, shareLanguage, translationInLanguage, pickQuizV2Question, dailyQuizType, suggestSimilar, helpText, retentionText, opsText, recordById, levenshtein } from "./new-features.js";
 import { lookupCertificate, parseCertCsv } from "./certificates.js";
@@ -10313,6 +10314,27 @@ async function handleUpdate(update, env, ctx) {
         await openCopticKeyboard(env, message.chat.id, message.message_id);
         return;
       }
+    }
+    // Emoji-only reply (4 Dec 2026, user order, Telegram only): a message
+    // consisting ONLY of emoji(s) gets the Coptic word for that emoji as the
+    // normal word card (option 1); an unmapped emoji gets the emoji mirrored
+    // + the guide line (option 2). Runs AFTER the name gate and the FAQ
+    // matcher above, BEFORE the dictionary search below — so a new user
+    // sending an emoji first still gets the name prompt, and emoji + text
+    // («سلام ❤️») is NOT emoji-only and searches normally. The parallel
+    // search plan was prepared for the raw emoji text, so it must not be
+    // used here — sendRecord resolves the mapped word directly, showing
+    // the mapped meaning part first (homograph-safe: resolved by Coptic
+    // spelling + meaning keyword, never by record id).
+    const emojiOnly = parseEmojiOnly(text);
+    if (emojiOnly) {
+      const mapped = resolveEmojiWord(emojiOnly.normalized);
+      if (mapped) {
+        await sendRecord(env, message.chat.id, mapped.index, mapped.part, mapped.coptic, message.message_id);
+      } else {
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: emojiFallbackReply(emojiOnly.emoji) });
+      }
+      return;
     }
     // ---- ميزات القاموس الجديدة (src/features.js — كلها من بيانات القاموس المرفقة الحقيقية) ----
     if (text === "/copticdate") { await telegram(env, "sendMessage", { chat_id: message.chat.id, text: copticDateNow(new Date()), parse_mode: "HTML" }); return; }
