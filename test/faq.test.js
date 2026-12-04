@@ -27,10 +27,14 @@ test("FAQ answers are the approved wording, applied as-is", () => {
   assert.equal(A2, "اكتب الأمر /learnhere واختار المستوى الأول — 17 درس، والتاني 10 دروس");
   assert.equal(A3, "اكتب الأمر /start وهتلاقي كل اللي البوت بيعمله");
   assert.equal(A4, "اكتب الأمر /links وهتلاقي روابط التحميل لكل الأجهزة");
-  assert.equal(A5, "من قائمة المستوى اضغط على زر الشهادة واكتب الرقم الكودي");
-  assert.equal(A6, "اضغط على زر ⌨️ الكيبورد القبطي في القائمة");
+  // No pressing anywhere (user 4 Dec ~06:02): type the command, then choose.
+  assert.equal(A5, "اكتب الأمر /learnhere واختار المستوى والشهادة واكتب الرقم الكودي");
+  assert.equal(A6, "اكتب الأمر /keyboard");
   assert.equal(A7, "اكتب الأمر /copticname واكتب الاسم");
   assert.equal(A8, "الخاصية دي غير متاحة");
+  for (const answer of Object.values(FAQ_ANSWERS)) {
+    assert.ok(!answer.includes("اضغط"), `no FAQ answer may say «اضغط»: ${answer}`);
+  }
 });
 
 test("normalization folds hamza/alef, ة/ى/ؤ/ئ and strips diacritics, tatweel, punctuation", () => {
@@ -41,6 +45,18 @@ test("normalization folds hamza/alef, ة/ى/ؤ/ئ and strips diacritics, tatweel
   assert.equal(normalizeFaqText("مُؤْمِن، رَئِيس!"), "مومن رييس");
   assert.equal(normalizeFaqText("GET CODE"), "get code");
   assert.equal(normalizeFaqText("  عايز   الرقم   الكودي  "), "عايز الرقم الكودي");
+});
+
+test("normalization folds Latin accents and case, so accented and unaccented forms match", () => {
+  assert.equal(normalizeFaqText("télécharger"), "telecharger");
+  assert.equal(normalizeFaqText("TÉLÉCHARGER"), "telecharger");
+  assert.equal(normalizeFaqText("où est mon code"), "ou est mon code");
+  assert.equal(normalizeFaqText("j'ai oublié mon code"), "j ai oublie mon code");
+  assert.equal(normalizeFaqText("ich möchte Koptisch lernen"), "ich mochte koptisch lernen");
+  assert.equal(normalizeFaqText("Straße"), "strasse");
+  assert.equal(normalizeFaqText("französisch"), "franzosisch");
+  assert.equal(normalizeFaqText("leçon"), "lecon");
+  assert.equal(normalizeFaqText("cœur"), "coeur");
 });
 
 test("get-code: canonical, fuzzy and paraphrased asks all point to /getcode", () => {
@@ -277,6 +293,365 @@ test("FAQ ids are stable per intent", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Multilingual (English/German/French): the same questions, the same
+// Arabic answers. Accented and unaccented forms both match.
+// ---------------------------------------------------------------------------
+
+test("multilingual get-code: EN/DE/FR asks point to /getcode", () => {
+  for (const text of [
+    "how do I get the code", "how do I get code", "I forgot my code",
+    "my code is wrong", "where is my code", "the code doesn't work",
+    "I lost my code", "I can't remember my code", "I need my code",
+    "I didn't receive my code", "HOW DO I GET THE CODE",
+  ]) assert.equal(answerOf(text), A1, text);
+  for (const text of [
+    "wie bekomme ich den Code", "ich habe meinen Code vergessen",
+    "der Code funktioniert nicht", "wo ist mein Code",
+    "ich habe meinen Code verloren", "mein Code ist falsch",
+    "ich brauche meinen Code", "Wie bekomme ich den code",
+  ]) assert.equal(answerOf(text), A1, text);
+  for (const text of [
+    "comment obtenir le code", "j'ai oublié mon code",
+    "le code ne fonctionne pas", "où est mon code",
+    "j'ai perdu mon code", "mon code est faux", "je veux mon code",
+    "comment récupérer le code",
+  ]) assert.equal(answerOf(text), A1, text);
+});
+
+test("multilingual learning: EN/DE/FR asks point to /learnhere", () => {
+  for (const text of [
+    "I want to learn Coptic", "how do I start", "how to learn",
+    "teach me Coptic", "I want to learn", "where are the lessons",
+    "I want to learn level two", "lessons for level one",
+    "I don't know where to start", "I can't find the lessons",
+    "how do I learn Coptic",
+  ]) assert.equal(answerOf(text), A2, text);
+  for (const text of [
+    "ich möchte Koptisch lernen", "wie fange ich an", "Koptisch lernen",
+    "wie kann ich Koptisch lernen", "ich will Koptisch lernen",
+    "wo sind die Lektionen", "ich finde die Lektionen nicht",
+  ]) assert.equal(answerOf(text), A2, text);
+  for (const text of [
+    "je veux apprendre le copte", "comment commencer", "apprendre le copte",
+    "je voudrais apprendre le copte", "où sont les leçons",
+    "je ne trouve pas les leçons", "je ne sais pas par où commencer",
+  ]) assert.equal(answerOf(text), A2, text);
+});
+
+test("multilingual bot-info: EN/DE/FR asks point to /start", () => {
+  for (const text of [
+    "what can you do", "are you a bot or a person", "what do you do",
+    "who are you", "what is your name", "can you help me",
+    "how do I use the bot", "how does the bot work", "I am lost",
+    "I don't understand", "I'm new here",
+  ]) assert.equal(answerOf(text), A3, text);
+  for (const text of [
+    "was kannst du", "bist du ein Bot oder ein Mensch", "wer bist du",
+    "wie heißt du", "kannst du mir helfen", "ich bin verloren",
+    "ich verstehe nicht", "wie funktioniert der Bot",
+  ]) assert.equal(answerOf(text), A3, text);
+  for (const text of [
+    "que peux-tu faire", "es-tu un robot ou une personne", "qui es-tu",
+    "comment t'appelles-tu", "tu peux m'aider", "je suis perdu",
+    "je ne comprends pas", "comment ça marche",
+  ]) assert.equal(answerOf(text), A3, text);
+});
+
+test("multilingual download: EN/DE/FR asks point to /links", () => {
+  for (const text of [
+    "how do I download the app", "I can't download the app",
+    "download link", "where is the download link",
+    "how do I install the app", "the app won't download",
+    "send me the link",
+  ]) assert.equal(answerOf(text), A4, text);
+  for (const text of [
+    "wie lade ich die App herunter", "ich kann die App nicht herunterladen",
+    "wo ist der Download-Link", "wo kann ich die App herunterladen",
+  ]) assert.equal(answerOf(text), A4, text);
+  for (const text of [
+    "comment télécharger l'application", "je n'arrive pas à télécharger l'application",
+    "lien de téléchargement", "où est le lien de téléchargement",
+  ]) assert.equal(answerOf(text), A4, text);
+});
+
+test("multilingual certificate: EN/DE/FR asks point to the certificate", () => {
+  for (const text of [
+    "how do I get the certificate", "I want the certificate",
+    "when do I get the certificate", "where is my certificate",
+    "I finished and want the certificate",
+  ]) assert.equal(answerOf(text), A5, text);
+  for (const text of [
+    "wie bekomme ich das Zertifikat", "ich möchte das Zertifikat",
+    "wann bekomme ich das Zertifikat", "wo ist mein Zertifikat",
+  ]) assert.equal(answerOf(text), A5, text);
+  for (const text of [
+    "comment obtenir le certificat", "je veux le certificat",
+    "quand est-ce que je reçois le certificat", "où est mon certificat",
+  ]) assert.equal(answerOf(text), A5, text);
+});
+
+test("multilingual keyboard: EN/DE/FR asks point to /keyboard", () => {
+  for (const text of [
+    "Coptic keyboard", "how do I type in Coptic", "where is the Coptic keyboard",
+    "how can I write in Coptic", "I want the Coptic keyboard",
+  ]) assert.equal(answerOf(text), A6, text);
+  for (const text of [
+    "koptische Tastatur", "wie schreibe ich auf Koptisch",
+    "wie kann ich auf Koptisch schreiben",
+  ]) assert.equal(answerOf(text), A6, text);
+  for (const text of [
+    "clavier copte", "comment écrire en copte", "je veux le clavier copte",
+    "où est le clavier copte",
+  ]) assert.equal(answerOf(text), A6, text);
+});
+
+test("multilingual name: EN/DE/FR asks point to /copticname", () => {
+  for (const text of [
+    "write my name in Coptic", "my name in Coptic",
+    "how do I write my name in Coptic", "I want my name in Coptic",
+  ]) assert.equal(answerOf(text), A7, text);
+  for (const text of [
+    "schreib meinen Namen auf Koptisch", "mein Name auf Koptisch",
+    "wie schreibe ich meinen Namen auf Koptisch",
+  ]) assert.equal(answerOf(text), A7, text);
+  for (const text of [
+    "écris mon nom en copte", "mon nom en copte",
+    "comment écrire mon nom en copte",
+  ]) assert.equal(answerOf(text), A7, text);
+});
+
+test("multilingual translate: a phrase is A8, one word is the dictionary", () => {
+  assert.equal(answerOf("translate hello world"), A8);
+  assert.equal(answerOf("translate this sentence"), A8);
+  assert.equal(answerOf("translate"), A8);
+  assert.equal(answerOf("can you translate this sentence"), A8);
+  assert.deepEqual(matchFaq("translate grace"), { id: "translateOneWord", word: "grace" });
+  assert.deepEqual(matchFaq("translate hello"), { id: "translateOneWord", word: "hello" });
+  assert.deepEqual(matchFaq("how do I translate grace"), { id: "translateOneWord", word: "grace" });
+  assert.equal(answerOf("übersetze diesen Satz"), A8);
+  assert.equal(answerOf("übersetze diesen Text"), A8);
+  assert.equal(answerOf("übersetze"), A8);
+  assert.deepEqual(matchFaq("übersetze Liebe"), { id: "translateOneWord", word: "liebe" });
+  assert.equal(answerOf("traduis cette phrase"), A8);
+  assert.equal(answerOf("traduis ce texte"), A8);
+  assert.equal(answerOf("traduis"), A8);
+  assert.deepEqual(matchFaq("traduis amour"), { id: "translateOneWord", word: "amour" });
+  // «translate my name» is a name ask, not a translation.
+  assert.equal(answerOf("translate my name"), A7);
+  assert.equal(answerOf("übersetze meinen Namen"), A7);
+  assert.equal(answerOf("traduis mon nom"), A7);
+  assert.equal(answerOf("ترجم اسم مينا"), A7);
+  // …unless the other word names a thing («ترجم اسم الكتاب» → A8).
+  assert.equal(answerOf("ترجم اسم الكتاب"), A8);
+  // Translate-as-topic still goes to learning, in every language.
+  assert.equal(answerOf("I want to learn translation"), A2);
+  assert.equal(answerOf("ich möchte Übersetzung lernen"), A2);
+  assert.equal(answerOf("je veux apprendre la traduction"), A2);
+  // A bare noun request with a politeness word names no word → A8.
+  assert.equal(answerOf("ممكن ترجمه"), A8);
+  assert.equal(answerOf("can I have a translation"), A8);
+});
+
+test("multilingual meaning: «what does X mean» searches X itself", () => {
+  assert.deepEqual(matchFaq("what does grace mean"), { id: "meaningWord", word: "grace" });
+  assert.deepEqual(matchFaq("what is the meaning of love"), { id: "meaningWord", word: "love" });
+  assert.deepEqual(matchFaq("what does grace mean in Coptic"), { id: "meaningWord", word: "grace" });
+  assert.deepEqual(matchFaq("what is the meaning of the word grace"), { id: "meaningWord", word: "grace" });
+  assert.deepEqual(matchFaq("was bedeutet Liebe"), { id: "meaningWord", word: "liebe" });
+  assert.deepEqual(matchFaq("was heißt Liebe auf Koptisch"), { id: "meaningWord", word: "liebe" });
+  assert.deepEqual(matchFaq("was bedeutet das Wort Liebe"), { id: "meaningWord", word: "liebe" });
+  assert.deepEqual(matchFaq("que signifie amour"), { id: "meaningWord", word: "amour" });
+  assert.deepEqual(matchFaq("c'est quoi amour"), { id: "meaningWord", word: "amour" });
+  assert.deepEqual(matchFaq("que veut dire amour"), { id: "meaningWord", word: "amour" });
+  // A meaning question about a FEATURE word is not a dictionary
+  // question — same as Arabic «يعني ايه تعلم» → null.
+  assert.equal(matchFaq("what does learn mean"), null);
+  assert.equal(matchFaq("what does the code mean"), null);
+  assert.equal(matchFaq("what does the certificate mean"), null);
+  assert.equal(matchFaq("what does translate mean"), null);
+  assert.equal(matchFaq("was bedeutet lernen"), null);
+  assert.equal(matchFaq("que signifie apprendre"), null);
+  // 0 or 2+ content words → no extraction.
+  assert.equal(matchFaq("what does it mean"), null);
+  assert.equal(matchFaq("what does the holy spirit mean"), null);
+});
+
+// ---------------------------------------------------------------------------
+// Name-need: «محتاج اسم مينا» and its EN/DE/FR twins.
+// ---------------------------------------------------------------------------
+
+test("name-need: want/need + a name word names a PERSON → /copticname", () => {
+  for (const text of [
+    "محتاج اسم مينا", "عايز اسم جرجس", "عايز اسمي", "محتاج اسمي",
+    "ابعتلي اسمي بالقبطي", "عايز اسمي بالقبطي", "عايز اسم مينا",
+    "عايز اسم مارينا",
+  ]) assert.equal(answerOf(text), A7, text);
+  for (const text of [
+    "I need the name Mina", "I want my name", "I need my name",
+    "send me my name",
+  ]) assert.equal(answerOf(text), A7, text);
+  for (const text of [
+    "ich brauche den Namen Mina", "ich möchte meinen Namen",
+    "ich will meinen Namen",
+  ]) assert.equal(answerOf(text), A7, text);
+  for (const text of [
+    "je veux mon nom", "j'ai besoin du nom Mina", "je voudrais mon nom",
+  ]) assert.equal(answerOf(text), A7, text);
+});
+
+test("name-need guardrail: «اسم» of a THING is not a person", () => {
+  // «عايز اسم الدرس» still reaches learning via «درس» — but never name.
+  assert.equal(idOf("عايز اسم الدرس"), "learning");
+  assert.notEqual(answerOf("عايز اسم الدرس"), A7);
+  assert.equal(matchFaq("اسم الكتاب ايه"), null);
+  assert.equal(matchFaq("اسم التطبيق ايه"), null);
+  assert.equal(matchFaq("عايز اسم الكتاب"), null);
+  assert.equal(idOf("I want the name of the lesson"), "learning");
+  assert.notEqual(answerOf("I want the name of the lesson"), A7);
+  assert.equal(matchFaq("der Name der Lektion"), null);
+  assert.equal(matchFaq("le nom de la leçon"), null);
+  assert.equal(matchFaq("I want the name of the app"), null);
+  // «بوتروس» contains «بوت» as a substring — it is still a person.
+  assert.equal(answerOf("عايز اسم بوتروس"), A7);
+});
+
+// ---------------------------------------------------------------------------
+// Deep anticipation: dialects, code-switching, bare commands, word+«؟»,
+// typos, vague phrasings, statements-as-facts, level-specific asks.
+// ---------------------------------------------------------------------------
+
+test("dialects: Levantine/Gulf/Maghrebi/MSA want/how words work", () => {
+  assert.equal(answerOf("بدي أتعلم"), A2);
+  assert.equal(answerOf("بدي اتعلم قبطي"), A2);
+  assert.equal(answerOf("كيف أتعلم"), A2);
+  assert.equal(answerOf("شلون أتعلم"), A2);
+  assert.equal(answerOf("كيفاش نتعلم"), A2);
+  assert.equal(answerOf("بغيت نتعلم"), A2);
+  assert.equal(answerOf("ابغى اتعلم"), A2);
+  assert.equal(answerOf("أريد الكود"), A1);
+  assert.equal(answerOf("بدي الكود"), A1);
+  assert.equal(answerOf("وين الكود"), A1);
+  assert.equal(answerOf("وين الدروس"), A2);
+  assert.equal(answerOf("وين الشهاده"), A5);
+  assert.equal(answerOf("وين الكيبورد"), A6);
+  assert.equal(answerOf("اريد الشهاده"), A5);
+  assert.equal(answerOf("كيف احصل على الكود"), A1);
+  assert.equal(answerOf("كيف اخذ الشهاده"), A5);
+  assert.equal(answerOf("كيف انزل التطبيق"), A4);
+  assert.equal(answerOf("من وين ابدا"), A2);
+  assert.equal(answerOf("كيف ابدا"), A2);
+});
+
+test("code-switching: Arabic intent words + an English keyword still match", () => {
+  assert.equal(answerOf("عايز اتعلم Coptic"), A2);
+  assert.equal(answerOf("I want اتعلم قبطي"), A2);
+  assert.equal(answerOf("الكود code"), A1);
+  assert.equal(answerOf("فين ال download"), A4);
+  assert.equal(answerOf("عايز ال certificate"), A5);
+  assert.equal(answerOf("I want الكود"), A1);
+  assert.equal(answerOf("where is الكود"), A1);
+  assert.equal(answerOf("عايز ال keyboard"), A6);
+  assert.equal(answerOf("I want اتعلم"), A2);
+});
+
+test("bare command names without the slash point to the command", () => {
+  assert.equal(answerOf("getcode"), A1);
+  assert.equal(answerOf("GetCode"), A1);
+  assert.equal(answerOf("learnhere"), A2);
+  assert.equal(answerOf("menu"), A2);
+  assert.equal(answerOf("copticname"), A7);
+  assert.equal(answerOf("links"), A4);
+  assert.equal(answerOf("start"), A3);
+  assert.equal(answerOf("keyboard"), A6);
+  assert.equal(idOf("getcode"), "getcode");
+  assert.equal(idOf("learnhere"), "learning");
+});
+
+test("word + «؟»: a bare intent word with a question mark is a question", () => {
+  assert.equal(answerOf("الكود؟"), A1);
+  assert.equal(answerOf("الشهادة؟"), A5);
+  assert.equal(answerOf("الدروس؟"), A2);
+  assert.equal(answerOf("الكيبورد؟"), A6);
+  assert.equal(answerOf("التطبيق؟"), A4);
+  assert.equal(answerOf("code?"), A1);
+  assert.equal(answerOf("certificate?"), A5);
+  assert.equal(answerOf("lessons?"), A2);
+  assert.equal(answerOf("keyboard?"), A6);
+  assert.equal(answerOf("app?"), A4);
+  assert.equal(answerOf("الكوود؟"), A1);
+  // …but a dictionary word + «؟» stays a lookup.
+  assert.equal(matchFaq("سلام؟"), null);
+  assert.equal(matchFaq("نعمه؟"), null);
+  assert.equal(matchFaq("grace?"), null);
+});
+
+test("typos and missing spaces: the second-chance pass still understands", () => {
+  assert.equal(answerOf("عايز الكوود"), A1);
+  assert.equal(answerOf("الكوود مش شغال"), A1);
+  assert.equal(answerOf("عايزاتعلم"), A2);
+  assert.equal(answerOf("عايز اتعلمم قبطي"), A2);
+  assert.equal(answerOf("عايز الشهادهه"), A5);
+  assert.equal(answerOf("فينن الكود"), A1);
+  // …but a bare typo'd word alone is still a dictionary lookup.
+  assert.equal(matchFaq("الكوود"), null);
+  assert.equal(matchFaq("اتعلمم"), null);
+  assert.equal(matchFaq("نعمه"), null);
+});
+
+test("vague and indirect phrasings land on the closest intent", () => {
+  assert.equal(answerOf("مش عارف أبدأ منين"), A2);
+  assert.equal(answerOf("أنا جديد ومش عارف أعمل إيه"), A3);
+  assert.equal(answerOf("ممكن تساعدني"), A3);
+  assert.equal(answerOf("أنا تايه"), A3);
+  assert.equal(answerOf("مش فاهم حاجة"), A3);
+  assert.equal(answerOf("مش فاهم حاجه"), A3);
+  assert.equal(answerOf("I am lost"), A3);
+  assert.equal(answerOf("I don't understand"), A3);
+  assert.equal(answerOf("I'm new here"), A3);
+  assert.equal(answerOf("I don't know what to do"), A3);
+  assert.equal(answerOf("I don't know where to start"), A2);
+  assert.equal(answerOf("ich bin verloren"), A3);
+  assert.equal(answerOf("ich verstehe nicht"), A3);
+  assert.equal(answerOf("je suis perdu"), A3);
+  assert.equal(answerOf("je ne comprends pas"), A3);
+  assert.equal(answerOf("je ne sais pas par où commencer"), A2);
+  assert.equal(answerOf("ازاي استخدم البوت"), A3);
+  assert.equal(answerOf("how do I use the bot"), A3);
+});
+
+test("statements phrased as facts match the underlying intent", () => {
+  assert.equal(answerOf("الكود مش راضي يطلع"), A1);
+  assert.equal(answerOf("الكود مش واصلني"), A1);
+  assert.equal(answerOf("ناسي الكود"), A1);
+  assert.equal(answerOf("مش عارف الكود بتاعي"), A1);
+  assert.equal(answerOf("الشهادة لسه مطلعتش"), A5);
+  assert.equal(answerOf("الشهاده موصلتش"), A5);
+  assert.equal(answerOf("التطبيق مش بينزل عندي"), A4);
+  assert.equal(answerOf("حملت التطبيق ومش شغال"), A4);
+  assert.equal(answerOf("نزلت البرنامج ومش بيفتح"), A4);
+  assert.equal(answerOf("مش لاقي الدروس"), A2);
+  assert.equal(answerOf("the app won't download"), A4);
+  assert.equal(answerOf("my code doesn't work"), A1);
+  assert.equal(answerOf("I forgot my code"), A1);
+  assert.equal(answerOf("the bot is not working"), null);
+});
+
+test("level-specific asks point to learning", () => {
+  assert.equal(answerOf("عايز اتعلم المستوى التاني"), A2);
+  assert.equal(answerOf("دروس المستوى الأول فين"), A2);
+  assert.equal(answerOf("عايز دروس المستوى الثاني"), A2);
+  assert.equal(answerOf("I want to learn level two"), A2);
+  assert.equal(answerOf("lessons for level one"), A2);
+  assert.equal(answerOf("the first lesson"), A2);
+});
+
+test("no-match: bare English/German/French words stay dictionary lookups", () => {
+  for (const word of ["grace", "Liebe", "amour", "love", "code", "lesson", "bot"]) {
+    assert.equal(matchFaq(word), null, `bare word must not match: ${word}`);
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Worker integration: the harness from test/worker.test.js — a real update
 // posted to the worker, Telegram calls captured. Proves the wiring (name
 // gate first, sessions first, FAQ before dictionary search), not just the
@@ -357,6 +732,32 @@ test("worker: an FAQ question gets the pointer as plain text, no dictionary sear
     !toUser.some((c) => String(c.payload.text ?? "").includes("<b>الكلمة:</b>")),
     "no dictionary card must be sent for an FAQ question",
   );
+});
+
+test("worker: an English FAQ question gets the pointer as plain text", async () => {
+  const calls = [];
+  fakeTelegramApi(calls);
+  const chatId = 9116;
+  const response = await worker.fetch(updateRequest({
+    message: { message_id: 1, text: "how do I get the code", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 1 },
+  }), env);
+  assert.equal(response.status, 200);
+  const toUser = sendMessagesTo(calls, chatId);
+  assert.ok(toUser.length >= 1, "the bot must reply to the user");
+  assert.equal(toUser[0].payload.text, A1);
+  assert.equal(toUser[0].payload.reply_markup, undefined, "FAQ replies are plain text, no buttons");
+});
+
+test("worker: «محتاج اسم مينا» gets the /copticname pointer", async () => {
+  const calls = [];
+  fakeTelegramApi(calls);
+  const chatId = 9117;
+  await worker.fetch(updateRequest({
+    message: { message_id: 1, text: "محتاج اسم مينا", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 1 },
+  }), env);
+  const toUser = sendMessagesTo(calls, chatId);
+  assert.ok(toUser.length >= 1);
+  assert.equal(toUser[0].payload.text, A7);
 });
 
 test("worker: a phrase-translation request gets «الخاصية دي غير متاحة»", async () => {

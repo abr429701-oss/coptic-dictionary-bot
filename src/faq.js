@@ -2,7 +2,23 @@
 //
 // A student's question about a specific thing gets a POINTER: which
 // command/button reaches it. The answers below are the user's approved
-// wording — apply AS-IS, do not reword.
+// wording — apply AS-IS, do not reword. RULE (user 4 Dec ~06:02): there
+// is NO pressing — no «اضغط» in ANY answer. Every pointer is
+// «اكتب الأمر /X» (+ «واختار Y» where a choice follows).
+//
+// The matcher understands the same questions in Arabic (Egyptian + the
+// main dialects: Levantine بدي/وين، Gulf ابغى/شلون، Maghrebi بغيت/
+// كيفاش/نبغي, MSA اريد/كيف), English, German and French — the answers
+// stay in Arabic, only the TRIGGERS are multilingual. Latin input is
+// case-insensitive and accent-folded (NFKD + ß→ss), so «télécharger»
+// and «telecharger» both match. Mixed Arabic+English messages match
+// too, because matching is token-based («عايز اتعلم Coptic»).
+//
+// A second-chance pass (matchFallback) catches typos and missing spaces:
+// repeated letters are squeezed («الكوود» → «الكود») and the message is
+// re-checked with spaces removed («عايزاتعلم»). It only re-runs the
+// INTENT checks, never translate/meaning extraction — a typo'd
+// dictionary word stays a dictionary word.
 //
 // /translate stays CLOSED to students: this module never opens it and
 // never points anyone to it. A request to translate a PHRASE (2+ content
@@ -26,18 +42,25 @@
 // Guardrails (all in matchFaq):
 // - commands (/...) and exact reply-keyboard button taps never match;
 // - a bare single word never matches (it could be a dictionary lookup) —
-//   except a bare «ترجم», which is a request with 0 content words → A8;
+//   except a bare «ترجم», which is a request with 0 content words → A8,
+//   and bare COMMAND names («getcode», «learnhere», «start»…), which
+//   are not dictionary words and point to the command;
+// - a bare intent word + «؟»/«?» («الكود؟», «code?») is a question
+//   about that thing, not a lookup — but only the closed list in
+//   QUESTION_WORDS («سلام؟» stays a lookup);
 // - «معني»/«يعني» block single-word triggers (e.g. «معني درس» stays a
 //   dictionary lookup); multi-word feature phrases («رقم كودي»، «قواعد
 //   نطق» …) still match, because they name a feature, not a headword;
 // - «كلمه» blocks the bare «نطق» trigger («ايه نطق كلمه X» asks how one
 //   specific word sounds — that is the dictionary, not the lessons).
 //
-// Check order: translate first (it returns the word for one word),
-// then getcode, certificate, learning, botinfo, download, keyboard, name.
-// Certificate precedes learning on purpose: «عايز شهاده المستوي الاول»
-// is a certificate ask that also contains the level phrase «المستوي
-// الاول» — the certificate (the object of the sentence) wins.
+// Check order: word+«؟» first, then bare command names, then translate
+// (it returns the word for one word), then meaning extraction, then
+// getcode, certificate, learning, botinfo, download, keyboard, name,
+// then the typo/missing-space fallback. Certificate precedes learning
+// on purpose: «عايز شهاده المستوي الاول» is a certificate ask that
+// also contains the level phrase «المستوي الاول» — the certificate
+// (the object of the sentence) wins.
 // Wiring (src/index.js, handleUpdate): after the first-time name gate and
 // after every open session (cert / get-code / copticname / translate /
 // quiz …), before the dictionary search. Menu-button taps and commands
@@ -48,8 +71,8 @@ export const FAQ_ANSWERS = {
   learning: "اكتب الأمر /learnhere واختار المستوى الأول — 17 درس، والتاني 10 دروس",
   botinfo: "اكتب الأمر /start وهتلاقي كل اللي البوت بيعمله",
   download: "اكتب الأمر /links وهتلاقي روابط التحميل لكل الأجهزة",
-  certificate: "من قائمة المستوى اضغط على زر الشهادة واكتب الرقم الكودي",
-  keyboard: "اضغط على زر ⌨️ الكيبورد القبطي في القائمة",
+  certificate: "اكتب الأمر /learnhere واختار المستوى والشهادة واكتب الرقم الكودي",
+  keyboard: "اكتب الأمر /keyboard",
   name: "اكتب الأمر /copticname واكتب الاسم",
   translatePhrase: "الخاصية دي غير متاحة",
 };
@@ -75,16 +98,31 @@ const FOLD_MAP = {
 // Arabic diacritics, tatweel, combining marks.
 const MARKS = /[\u0300-\u036f\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0640]/gu;
 
+// Latin letters NFKD does not decompose (ß has no decomposition;
+// ø/đ/ł are single codepoints): fold them by hand.
+const LATIN_FOLD = {
+  "ß": "ss", "ø": "o", "đ": "d", "ł": "l", "æ": "ae", "œ": "oe",
+};
+
 export function normalizeFaqText(value) {
-  const text = String(value ?? "").normalize("NFKC").toLowerCase();
+  // NFKD (not NFKC): it splits accented Latin letters into base +
+  // combining mark (é → e + ´), and the MARKS strip below drops the
+  // mark — so «télécharger» and «telecharger» normalize the same.
+  // Arabic is unaffected: its combining marks are stripped the same way.
+  const text = String(value ?? "").normalize("NFKD").toLowerCase();
   let out = "";
-  for (const char of text) out += FOLD_MAP[char] ?? char;
+  for (const char of text) out += FOLD_MAP[char] ?? LATIN_FOLD[char] ?? char;
   return out
     .replace(MARKS, "")
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/gu, " ")
     .trim();
 }
+
+// Collapse runs of a repeated letter («الكوود» → «الكود»): the typo
+// second-chance pass (matchFallback) squeezes both the message and the
+// trigger words, so a doubled letter on either side still matches.
+const squeeze = (value) => String(value).replace(/(.)\1+/gu, "$1");
 
 const tokensOf = (normalized) => (normalized ? normalized.split(" ") : []);
 
@@ -111,12 +149,34 @@ const hasPhrase = (tokens, phrase) => {
 };
 const hasAnyPhrase = (tokens, phrases) => phrases.some((phrase) => hasPhrase(tokens, phrase));
 
-// «معني كلمه X» / «يعني ايه X» asks what a word means — dictionary, not FAQ.
-const isDictionaryQuestion = (tokens) => hasWord(tokens, ["معني", "يعني"]);
+// «معني كلمه X» / «يعني ايه X» / «what does X mean» asks what a word
+// means — dictionary, not FAQ. The Latin markers block word+context
+// matches the same way «معني»/«يعني» do («what does learn mean» must
+// not hit the learning intent).
+const isDictionaryQuestion = (tokens) =>
+  hasWord(tokens, ["معني", "يعني"]) ||
+  hasWord(tokens, MEANING_MARKERS_LATIN) ||
+  (hasWord(tokens, ["veut"]) && hasWord(tokens, ["dire"]));
 
-// Question/intent context words shared by several intents.
-const WANT = ["عايز", "عايزه", "عاوز", "عاوزه", "عايزين", "عاوزين"];
-const HOW = ["ازاي", "فين", "ايه", "ممكن"];
+// Question/intent context words shared by several intents. Arabic covers
+// Egyptian + the main dialects (Levantine بدي/وين، Gulf ابغى/شلون،
+// Maghrebi بغيت/كيفاش/نبغي) and MSA (اريد/كيف/احتاج); Latin covers
+// English/German/French. A context word alone never matches — it only
+// fires together with an intent word.
+const WANT = [
+  "عايز", "عايزه", "عاوز", "عاوزه", "عايزين", "عاوزين",
+  "بدي", "اريد", "ابغى", "ابغي", "بغيت", "نبغي", "ابي", "احتاج", "اود",
+  "want", "wants", "need", "needs", "would", "like", "gimme",
+  "mochte", "will", "brauche", "brauchst", "brauchen",
+  "veux", "veut", "voudrais", "besoin",
+];
+const HOW = [
+  "ازاي", "فين", "ايه", "ممكن",
+  "كيف", "شلون", "اشلون", "كيفاش", "وين",
+  "how", "where", "when", "why", "what",
+  "wie", "wo", "wann", "was",
+  "comment", "ou", "quand", "pourquoi", "que", "quoi",
+];
 
 // ---------------------------------------------------------------------------
 // Translate (intent 8/9): «ترجم» + content words. Content = words excluding
@@ -127,15 +187,33 @@ const HOW = ["ازاي", "فين", "ايه", "ممكن"];
 // ---------------------------------------------------------------------------
 const isTranslateWord = (token) => {
   const stripped = token.replace(/^ال/u, "").replace(/^[هبي]/u, "");
-  return stripped.startsWith("ترجم") || stripped.startsWith("اترجم") || stripped.startsWith("تترجم") || stripped === "مترجم";
+  if (
+    stripped.startsWith("ترجم") ||
+    stripped.startsWith("اترجم") ||
+    stripped.startsWith("تترجم") ||
+    stripped.startsWith("يترجم") ||
+    stripped === "مترجم"
+  ) return true;
+  // Latin (folded): translate/translates/translation,
+  // übersetzen/übersetze, traduire/traduis/traduction.
+  return (
+    token.startsWith("translat") ||
+    token.startsWith("ubersetz") ||
+    token.startsWith("tradui") ||
+    token.startsWith("traduc")
+  );
 };
 const isTranslateNoun = (token) => {
   const stripped = token.replace(/^ال/u, "");
-  return stripped === "ترجمه";
+  if (stripped === "ترجمه") return true;
+  return token === "translation" || token === "ubersetzung" || token === "traduction";
 };
 const LANGUAGE_WORDS = new Set([
   "عربي", "عربيه", "انجليزي", "انجليزيه", "فرنسي", "فرنسيه", "فرنساوي",
   "الماني", "المانيه", "قبطي", "قبطيه", "يوناني", "لغه",
+  "english", "french", "german", "arabic", "coptic", "greek", "language",
+  "englisch", "franzosisch", "deutsch", "arabisch", "koptisch", "griechisch", "sprache",
+  "anglais", "francais", "allemand", "arabe", "copte", "grec", "langue",
 ]);
 const stripLanguagePrefixes = (token) =>
   token.replace(/^(بال|لل|ال)/u, "").replace(/^[بل]/u, "");
@@ -143,6 +221,26 @@ const isLanguageWord = (token) => LANGUAGE_WORDS.has(stripLanguagePrefixes(token
 const TRANSLATE_FILLER = new Set([
   "من", "الي", "الى", "في", "على", "علي", "او", "ايه", "ده", "دي", "دا",
   "جمله", "جمل", "كلمه", "كلام", "نص", "عباره", "عبارات", "فقره", "فقرات",
+  // Latin filler (translate block only): articles, pronouns,
+  // auxiliaries, politeness and the meta words for the thing translated.
+  "the", "a", "an", "this", "that", "these", "those", "it", "its",
+  "my", "me", "i", "you", "he", "she", "we", "they", "him", "her", "us", "them",
+  "can", "could", "would", "should", "will", "shall", "do", "does", "did",
+  "have", "has", "please", "just", "how", "in", "to", "from", "into", "for",
+  "of", "and", "or",
+  "sentence", "sentences", "text", "word", "words", "phrase", "phrases",
+  "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einer", "einem",
+  "dieser", "diese", "dieses", "diesen", "diesem",
+  "ich", "du", "er", "sie", "es", "wir", "ihr", "mich", "dich", "mir", "dir",
+  "mein", "meinen", "meine", "meiner",
+  "bitte", "kann", "kannst", "konnen", "wie", "mal", "doch", "auch",
+  "satz", "satze", "wort", "worter", "worte",
+  "le", "la", "les", "de", "du", "des", "un", "une", "ce", "cet", "cette", "ces",
+  "je", "tu", "il", "elle", "nous", "vous", "ils", "elles",
+  "moi", "toi", "lui", "leur", "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses",
+  "peux", "pouvez", "pourriez", "comment", "en", "au", "aux", "a", "dans", "sur",
+  "pour", "avec", "s", "te", "plait",
+  "mot", "mots", "texte", "textes",
 ]);
 // Filler words may carry an ال/بال/لل prefix («الجمله» is still «جمله»).
 const isFillerWord = (token) =>
@@ -177,19 +275,124 @@ const extractMeaningWord = (tokens) => {
   // neither, so it still falls through untouched).
   const hasYaniWord =
     tokens.includes("يعني") && (tokens.includes("كلمه") || tokens.includes("اعرف"));
-  if (!hasMeaning && !hasKnowWord && !hasYaniWord) return null;
-  const content = tokens.filter((token) => !MEANING_FRAMING.has(token));
-  return content.length === 1 ? content[0] : null;
+  if (hasMeaning || hasKnowWord || hasYaniWord) {
+    const content = tokens.filter((token) => !MEANING_FRAMING.has(token));
+    return content.length === 1 ? content[0] : null;
+  }
+  // Latin: «what does X mean», «what is the meaning of X»,
+  // «was bedeutet X», «was heißt X auf Koptisch», «que signifie X»,
+  // «c'est quoi X», «que veut dire X» — extract X and search it.
+  // A question about a FEATURE word is not a dictionary question:
+  // «what does learn mean» stays null, exactly like Arabic
+  // «يعني ايه تعلم» (the meaning markers below also block it from
+  // hitting the learning intent).
+  const hasLatinMeaning =
+    hasWord(tokens, MEANING_MARKERS_LATIN) ||
+    (hasWord(tokens, ["veut"]) && hasWord(tokens, ["dire"]));
+  if (!hasLatinMeaning) return null;
+  const content = tokens.filter((token) => !MEANING_FRAMING_LATIN.has(token));
+  if (content.length !== 1) return null;
+  if (MEANING_FEATURE_WORDS.has(content[0])) return null;
+  return content[0];
 };
+
+// Latin meaning markers («what does X mean» / «was bedeutet X» /
+// «que signifie X» / «c'est quoi X»).
+const MEANING_MARKERS_LATIN = [
+  "mean", "means", "meaning", "meant",
+  "bedeutet", "bedeuten", "heisst", "heissen",
+  "signifie", "signifier", "signification",
+  "quoi",
+];
+const MEANING_FRAMING_LATIN = new Set([
+  ...MEANING_MARKERS_LATIN,
+  "what", "does", "do", "did", "is", "the", "of", "in", "a", "an", "it",
+  "word", "please", "bitte",
+  "was", "ist", "wie", "auf", "koptisch", "die", "der", "das", "den", "dem", "von",
+  "bedeutung", "wort",
+  "que", "qu", "c", "est", "ce", "veut", "dire", "le", "la", "les",
+  "de", "du", "des", "en", "copte", "mot",
+  // Language words are framing too («what does X mean in Coptic» →
+  // X, not «X coptic»).
+  "english", "french", "german", "arabic", "coptic", "greek", "language",
+  "englisch", "franzosisch", "deutsch", "arabisch", "griechisch", "sprache",
+  "anglais", "francais", "allemand", "arabe", "grec", "langue",
+]);
+// Feature words: a meaning question about one of these is not a
+// dictionary question in any language.
+const MEANING_FEATURE_WORDS = new Set([
+  "learn", "learning", "lernen", "apprendre", "lesson", "lessons",
+  "lektion", "lektionen", "lecon", "lecons", "code", "codes",
+  "certificate", "certificates", "zertifikat", "zertifikate",
+  "certificat", "certificats", "keyboard", "keyboards", "tastatur",
+  "tastaturen", "clavier", "claviers", "bot", "bots", "robot", "robots",
+  "app", "apps", "application", "applications", "name", "names", "namen",
+  "nom", "noms", "download", "downloads", "herunterladen", "telecharger",
+  "telechargement", "coptic", "koptisch", "copte", "language", "languages",
+  "sprache", "langue", "exam", "exams", "examen", "examens", "prufung",
+  "prufungen", "level", "levels", "niveau", "niveaux", "stufe", "stufen",
+  "translate", "translation", "ubersetzen", "ubersetzung", "traduire",
+  "traduction", "word", "words", "wort", "worter", "mot", "mots",
+  "sentence", "sentences", "satz", "phrase", "phrases",
+  "تعلم", "اتعلم", "تعليم", "درس", "دروس", "كود", "كودي", "شهاده",
+  "كيبورد", "بوت", "تطبيق", "برنامج", "اسم", "اسمي", "نطق", "مستوي",
+  "مستويات", "امتحان", "ترجمه", "ترجم",
+]);
 
 // ---------------------------------------------------------------------------
 // Intent triggers (all words/phrases in normalized form).
 // ---------------------------------------------------------------------------
-const GETCODE_PHRASES = ["رقم كودي", "get code", "الكود الخاص", "رقمي الكودي"];
-const GETCODE_WORDS = ["كود", "كودي", "getcode"];
+const GETCODE_PHRASES = [
+  "رقم كودي", "get code", "الكود الخاص", "رقمي الكودي",
+  // English
+  "how do i get the code", "how to get the code", "how can i get the code",
+  "where is my code", "where is the code", "where s my code",
+  "i forgot my code", "forgot my code", "i forgot the code", "forgot the code",
+  "i lost my code", "lost my code", "i lost the code",
+  "my code is wrong", "the code is wrong", "code is wrong",
+  "my code doesn t work", "the code doesn t work", "code doesn t work",
+  "code is not working", "my code is not working",
+  "i need my code", "i want my code", "i need the code", "i want the code",
+  "get my code", "get the code", "i can t remember my code",
+  "my code doesn t", "code not working", "i didn t get my code",
+  "i didn t receive my code",
+  // German
+  "wie bekomme ich den code", "wie erhalte ich den code",
+  "wo ist mein code", "wo ist der code",
+  "ich habe meinen code vergessen", "ich habe den code vergessen",
+  "mein code funktioniert nicht", "der code funktioniert nicht",
+  "code funktioniert nicht", "ich habe meinen code verloren",
+  "mein code ist falsch", "der code ist falsch",
+  "ich brauche meinen code", "ich brauche den code",
+  "ich mochte meinen code", "ich will meinen code",
+  // French
+  "comment obtenir le code", "comment avoir le code",
+  "comment recuperer le code", "comment recuperer mon code",
+  "ou est mon code", "ou est le code",
+  "j ai oublie mon code", "j ai perdu mon code",
+  "le code ne fonctionne pas", "mon code ne fonctionne pas",
+  "mon code ne marche pas", "le code ne marche pas",
+  "mon code est faux", "le code est faux",
+  "je veux mon code", "j ai besoin de mon code",
+];
+const GETCODE_WORDS = ["كود", "كودي", "getcode", "code"];
 const GETCODE_CONTEXT = [
   ...WANT, ...HOW, "احصل", "ينفع", "غلط", "اجيب", "اطلع", "استلم", "اخد",
   "ضاع", "نسيت", "مش", "شغال", "اعمل", "افتح",
+  "ناسي", "عارف", "راح", "اتمسح", "واصل", "واصلني", "موصلش", "ماوصلش", "وصل", "بيتبعت",
+  // «code» in its own context: «الكود code» / «my code» / «the code»
+  // is a code ask (a bare «code» alone is still stopped by the
+  // single-word guardrail, and «what does the code mean» by the
+  // meaning-question block).
+  "code", "my",
+  "get", "got", "forgot", "forgotten", "forget", "remember", "lost", "lose",
+  "wrong", "work", "works", "working", "doesn", "not", "find", "receive",
+  "received", "give", "gimme", "send", "sent", "please", "didn", "t", "can",
+  "cant", "cannot", "isn",
+  "mein", "meinen", "den", "der", "ich", "mir", "bekomme", "funktioniert",
+  "falsch", "vergessen", "verloren",
+  "mon", "oublie", "perdu", "fonctionne", "marche", "faux", "recuperer",
+  "ai", "plus", "retrouve",
 ];
 
 const LEARNING_PHRASES = [
@@ -198,6 +401,41 @@ const LEARNING_PHRASES = [
   "تعلم اللغه", "اتعلم اللغه", "تعليم اللغه",
   "اتعلم قبطي", "تعلم قبطي", "تعليم قبطي",
   "دروس المستوي", "المستوي الاول", "المستوي الثاني", "المستوي التاني",
+  // Other dialects: «بدي أتعلم»، «كيف أتعلم»، «شلون أتعلم»، «كيفاش نتعلم».
+  "من وين ابدا", "كيف ابدا", "شلون ابدا", "كيفاش نتعلم", "بدي اتعلم",
+  "بدي اتعلم قبطي", "اريد ان اتعلم", "بغيت نتعلم", "ابغى اتعلم",
+  "كيف اتعلم", "شلون اتعلم", "وين الدروس",
+  // Statements phrased as facts: «مش لاقي الدروس».
+  "مش لاقي الدروس", "مش لاقي الدرس", "مش لاقي دروس", "مش عارف ابدا منين",
+  // English
+  "i want to learn coptic", "want to learn coptic", "learn coptic",
+  "learn the coptic language", "how do i start", "how to start",
+  "how do i learn", "how to learn", "how can i learn coptic",
+  "how to learn coptic", "teach me coptic", "i want to learn",
+  "start learning", "coptic lessons", "learn coptic language",
+  "i want to study coptic", "coptic language lessons",
+  "how do i start learning", "i want to learn level one",
+  "i want to learn level two", "lessons for level one",
+  "lessons for level two", "where are the lessons",
+  "can t find the lessons", "cant find the lessons",
+  "i can t find the lessons", "i don t know where to start",
+  "i don t know how to start", "where do i start",
+  "how do i learn coptic", "i want the lessons",
+  // German
+  "ich mochte koptisch lernen", "koptisch lernen",
+  "wie fange ich an", "wie kann ich koptisch lernen",
+  "ich will koptisch lernen", "lehre mich koptisch",
+  "bring mir koptisch bei",
+  "ich weiss nicht wo ich anfangen soll", "wo sind die lektionen",
+  "ich finde die lektionen nicht",
+  // French
+  "je veux apprendre le copte", "apprendre le copte",
+  "comment commencer", "comment apprendre le copte",
+  "je veux apprendre", "apprends moi le copte",
+  "apprenez moi le copte", "je voudrais apprendre le copte",
+  "cours de copte", "lecons de copte",
+  "je ne sais pas par ou commencer", "ou sont les lecons",
+  "je ne trouve pas les lecons",
 ];
 const LEARNING_WORDS = [
   "اتعلم", "تعلم", "تعليم", "دروس", "مستويات", "مستوي", "درس", "نطق",
@@ -205,11 +443,32 @@ const LEARNING_WORDS = [
   // «ازاي ابدأ» / «منين ابدأ» / «علمني قبطي»: the starting words and the
   // teach-stem (also the bare «علم») are learning words.
   "ابدا", "ابتدي", "علم", "علمني", "علموني", "علمنا",
+  // Maghrebi «نتعلم».
+  "نتعلم",
+  // English/German/French conjugations included: «i learn»,
+  // «ich lerne», «j'apprends».
+  "learn", "learns", "learning", "learned",
+  "lerne", "lernst", "lernt", "lernen",
+  "apprends", "apprenez", "apprenons", "apprennent", "apprendre",
+  "lessons", "lesson", "lektion", "lektionen", "lecon", "lecons",
+  "unterricht", "kurs", "cours",
+  "start", "begin", "beginnen", "anfangen", "commencer",
+  "teach", "teaches", "teaching", "study", "studying",
+  "pronounce", "pronunciation", "aussprache", "prononciation", "prononcer",
 ];
 const LEARNING_CONTEXT = [
   ...WANT, ...HOW, "ازاي", "ابدا", "ادخل", "افتح", "نفسي", "ابتدي",
   "قبطي", "اللغه", "لغه", "انا", "اول", "الاول", "التاني", "الثاني",
   "حرف", "الحروف", "قواعد", "منين",
+  // «the lesson» is deliberately NOT covered by a bare word+context
+  // hit: «lesson»/«level»/«lektion» are trigger words, not context, so
+  // «the name of the lesson» stays out of learning (like Arabic
+  // «اسم الدرس»); «lesson 1» / «the first lesson» still hit via «1»/«first».
+  "one", "two", "1", "2",
+  "first", "second", "beginner", "show", "open", "me", "please",
+  "find", "finde", "trouve",
+  "coptic", "koptisch", "copte", "sprache", "langue",
+  "debuter", "anfangen", "commencer", "niveau", "stufe",
 ];
 
 const BOTINFO_PHRASES = [
@@ -218,12 +477,57 @@ const BOTINFO_PHRASES = [
   "البوت بيعمل ايه", "انت بتعمل ايه", "بتعمل ايه", "تعمل ايه", "وظيفتك ايه", "اسمك ايه",
   "ايه اسمك", "انت اسمك ايه", "انت مين", "مين انت", "تعرف تعمل ايه",
   "امكانيات البوت", "مميزات البوت", "ايه اللي تقدر تعمله", "انت بوت",
+  // Vague / lost: genuinely ambiguous → bot-info is the safe pointer.
+  "ممكن تساعدني", "ساعدني", "محتاج مساعده", "محتاج مساعدة",
+  "انا تايه", "مش فاهم حاجه", "مش فاهم حاجة", "انا جديد",
+  "مش عارف اعمل ايه", "انا جديد ومش عارف اعمل ايه",
+  "ازاي استخدم البوت", "ازاي استعمل البوت", "البوت ده بيعمل ايه بالظبط",
+  "انت بتعمل ايه بالظبط",
+  // English
+  "what can you do", "what can you do for me", "what do you do",
+  "are you a bot or a person", "are you a bot", "are you human",
+  "are you a robot", "what are you", "who are you",
+  "what is your name", "what s your name", "how can you help me",
+  "what can i do with you", "can you help me", "help me",
+  "how do i use the bot", "how to use the bot", "how do i use this bot",
+  "how does this bot work", "how does the bot work",
+  "i m lost", "i am lost", "i don t understand", "i m new here",
+  "i don t know what to do", "what can the bot do",
+  "can the bot help me",
+  // German
+  "was kannst du", "was kannst du tun", "was machst du",
+  "bist du ein bot oder ein mensch", "bist du ein bot",
+  "bist du ein mensch", "wer bist du", "wie heisst du",
+  "was ist dein name", "kannst du mir helfen",
+  "wie kannst du mir helfen", "wie benutzt man den bot",
+  "wie funktioniert der bot", "ich bin verloren",
+  "ich verstehe nicht", "ich bin neu hier",
+  "ich weiss nicht was ich tun soll",
+  // French
+  "que peux tu faire", "es tu un robot ou une personne",
+  "es tu un robot", "es tu humain", "qui es tu",
+  "comment t appelles tu", "quel est ton nom", "tu peux m aider",
+  "que fais tu", "qu est ce que tu fais",
+  "qu est ce que tu peux faire", "comment utiliser ce bot",
+  "comment utiliser le bot", "comment ca marche",
+  "comment fonctionne ce bot", "je suis perdu",
+  "je ne comprends pas", "je suis nouveau ici",
+  "je ne sais pas quoi faire",
 ];
-const BOTINFO_WORDS = ["بوت"];
+const BOTINFO_WORDS = ["بوت", "bot", "robot"];
 const BOTINFO_CONTEXT = [
+  ...WANT,
   "ولا", "شخص", "انسان", "ايه", "اسمك", "مين", "بتعمل", "تعمل",
   "وظائف", "وظايف", "تقدر", "تساعد", "ساعد", "ممكن", "انت",
   "امكانيات", "مميزات", "خدمات", "بيعمل",
+  "استخدم", "استخدام", "استعمل",
+  "you", "your", "are", "what", "who", "name", "do", "does", "help",
+  "can", "could", "human", "person", "people",
+  "mensch", "bist", "du", "heisst", "heissen", "namen",
+  "humain", "humaine", "personne", "peux", "fais", "tu", "es", "vous",
+  "aider", "aide", "machen", "machst", "tun", "tust", "kannst", "kann",
+  "use", "using", "utiliser", "benutzen", "verwenden",
+  "fonctionne", "marche",
 ];
 
 const DOWNLOAD_PHRASES = [
@@ -232,45 +536,260 @@ const DOWNLOAD_PHRASES = [
   "تثبيت التطبيق", "تثبيت البرنامج", "انزل الابلكيشن",
   "تحميل الابلكيشن", "تحميل الابليكيشن", "انزل الابليكيشن",
   "لينك التحميل", "رابط التحميل", "رابط التطبيق", "لينك التطبيق",
+  "حملت التطبيق", "نزلت التطبيق", "حملت البرنامج", "نزلت البرنامج",
+  "التطبيق مش بينزل", "البرنامج مش راضي ينزل", "البرنامج مش راضي يتثبت",
+  // English
+  "how do i download the app", "how to download the app",
+  "download the app", "download link", "app download link",
+  "i can t download the app", "can t download the app",
+  "i cannot download the app", "where is the download link",
+  "how do i install the app", "where can i download the app",
+  "the app won t download", "i can t download",
+  "send me the links", "send me the link", "give me the link",
+  "where are the links", "i need the link",
+  // German
+  "wie lade ich die app herunter", "wie kann ich die app herunterladen",
+  "ich kann die app nicht herunterladen", "app herunterladen",
+  "download link", "wo ist der download link",
+  "wo kann ich die app herunterladen",
+  // French
+  "comment telecharger l application", "comment telecharger l app",
+  "je n arrive pas a telecharger l application",
+  "lien de telechargement", "telecharger l application",
+  "je n arrive pas a telecharger", "ou est le lien de telechargement",
 ];
-const DOWNLOAD_VERBS = ["تحميل", "احمل", "انزل", "حمل", "نزل", "تثبيت", "تنزيل", "اثبت", "ثبت", "download", "ينزل", "بينزل"];
-const DOWNLOAD_NOUNS = ["تطبيق", "برنامج", "ابلكيشن", "ابليكيشن", "app"];
-const DOWNLOAD_CONTEXT = ["منين", "فين", "ازاي", "لينك", "رابط", "عايز", "اعمل"];
+const DOWNLOAD_VERBS = ["تحميل", "احمل", "انزل", "حمل", "نزل", "تثبيت", "تنزيل", "اثبت", "ثبت", "download", "ينزل", "بينزل", "افتح", "بيفتح", "يفتح", "حملت", "نزلت", "حملته", "نزلته", "يتثبت", "herunterladen", "herunter", "laden", "lade", "telecharger", "telecharge", "install", "installer", "downloaden", "open", "offnen", "ouvrir", "send", "give"];
+const DOWNLOAD_NOUNS = ["تطبيق", "برنامج", "ابلكيشن", "ابليكيشن", "app", "application", "apk", "appli", "links"];
+const DOWNLOAD_CONTEXT = ["منين", "فين", "ازاي", "لينك", "رابط", "عايز", "اعمل", "link", "lien", "where", "how", "can", "t", "not", "cant", "cannot", "won", "doesn", "please", "ou", "comment", "ich", "je", "mochte", "veux", "arrive", "send", "give", "me"];
 
 const CERTIFICATE_PHRASES = [
   "اخد الشهاده", "اخذ الشهاده", "اطلع الشهاده", "ازاي اخد الشهاده",
   "عايز الشهاده", "استلم الشهاده", "الشهاده بتطلع", "اطلع شهاده", "اخد شهاده",
+  "الشهاده لسه مطلعتش",
+  // English
+  "how do i get the certificate", "how to get the certificate",
+  "how can i get the certificate", "i want the certificate",
+  "i want my certificate", "when do i get the certificate",
+  "when will i get the certificate", "where is my certificate",
+  "where is the certificate", "i finished and want the certificate",
+  "i have finished and want the certificate",
+  // German
+  "wie bekomme ich das zertifikat", "ich mochte das zertifikat",
+  "ich will das zertifikat", "wann bekomme ich das zertifikat",
+  "wo ist mein zertifikat", "ich habe das zertifikat nicht erhalten",
+  // French
+  "comment obtenir le certificat", "je veux le certificat",
+  "je veux mon certificat", "ou est mon certificat",
+  "quand est ce que je recois le certificat",
 ];
-const CERTIFICATE_WORDS = ["شهاده"];
+const CERTIFICATE_WORDS = ["شهاده", "certificate", "zertifikat", "certificat"];
 const CERTIFICATE_CONTEXT = [
-  "اخد", "اخذ", "عايز", "عايزه", "عاوز", "ازاي", "كورس", "اطلع",
+  ...WANT, ...HOW, "اخد", "اخذ", "ازاي", "كورس", "اطلع",
   "اجيب", "فين", "امتي", "امتى", "استلم", "احصل", "ممكن", "ايه",
   "بتطلع", "بتتاخد", "اخدها", "اطلعها", "بتاعتي", "بتاعي", "المستوي", "مستوي",
+  "لسه", "لسا", "مطلعتش", "موصلتش", "جايه", "جاي", "وصلت", "خلصت", "خلص",
+  // «certificate» in its own context: «the certificate» / «my
+  // certificate» is a certificate ask (same pattern as get-code).
+  "certificate",
+  "get", "when", "where", "how", "receive", "received", "recevoir",
+  "recuperer", "obtenir", "finished", "finish", "done", "my", "first",
+  "level", "wann", "bekomme", "erhalten", "quand", "recois", "please",
 ];
 
-const KEYBOARD_PHRASES = ["لوحه المفاتيح", "مسطره المسافات", "كيبورد قبطي"];
-const KEYBOARD_WORDS = ["كيبورد", "مفاتيح"];
+const KEYBOARD_PHRASES = [
+  "لوحه المفاتيح", "مسطره المسافات", "كيبورد قبطي",
+  "الكيبورد مش ظاهر", "الكيبورد مش موجود",
+  // English
+  "coptic keyboard", "the coptic keyboard", "how do i type in coptic",
+  "how to type in coptic", "i want the coptic keyboard",
+  "where is the coptic keyboard", "how can i write in coptic",
+  "coptic typing", "how do i type coptic",
+  // German
+  "koptische tastatur", "die koptische tastatur",
+  "wie schreibe ich auf koptisch", "wie kann ich auf koptisch schreiben",
+  "koptisch schreiben",
+  // French
+  "clavier copte", "le clavier copte", "comment ecrire en copte",
+  "je veux le clavier copte", "ou est le clavier copte",
+];
+const KEYBOARD_WORDS = ["كيبورد", "مفاتيح", "keyboard", "tastatur", "clavier"];
 const KEYBOARD_CONTEXT = [
   ...WANT, ...HOW, "افتح", "اظهر", "اضغط", "زر", "زرار", "القبطي",
   "قبطي", "اكتب", "الكتابه", "كتابه", "لوحه", "مفاتيح", "مسطره", "مسافات",
+  "ظاهر", "مختفي",
+  // «keyboard» in its own context: «the keyboard» is a keyboard ask.
+  "keyboard", "tastatur", "clavier",
+  "coptic", "koptisch", "copte", "type", "typing", "write", "writing",
+  "open", "show", "schreiben", "schreib", "ecrire", "ecris", "please",
 ];
 
-const NAME_VERBS = ["اكتب", "اكتبلي", "اكتبي", "كتابه"];
+const NAME_VERBS = ["اكتب", "اكتبلي", "اكتبي", "كتابه", "write", "writes", "writing", "schreib", "schreiben", "schreibe", "schreibt", "ecris", "ecrire", "ecrivez"];
 const NAME_WORDS = [
   "اسم", "اسمي", "اسماء", "امي", "ابي", "ابويا", "اخويا", "اختي",
   "اسمه", "اسمها", "اسمك",
+  "name", "namen", "nom",
 ];
 // Possessive name words: «اسمي»/«اسمك»/… name a person, so «ترجم اسمي»
 // and «عايز اسمي بالقبطي» are name asks with no verb needed.
 const NAME_POSSESSIVE = [
   "اسمي", "اسمه", "اسمها", "اسمك", "امي", "ابي", "ابويا", "اخويا", "اختي",
 ];
-const NAME_COPTIC_WORDS = ["قبطي", "قبطيه", "حروف"];
+// Latin possessive name phrases («my name», «meinen Namen», «mon nom»).
+const NAME_POSSESSIVE_PHRASES = ["my name", "mein name", "meinen namen", "mon nom"];
+const NAME_COPTIC_WORDS = ["قبطي", "قبطيه", "حروف", "coptic", "koptisch", "koptischen", "koptischer", "copte"];
+// Want/need verbs for the name-need clause: «محتاج اسم مينا»,
+// «I need the name Mina», «ich brauche den Namen Mina»,
+// «je veux mon nom». «like» is deliberately NOT here: «I like my
+// name» is a statement, not a request («would» covers «would like»).
+const NAME_NEED_VERBS = [
+  "عايز", "عايزه", "عاوز", "عاوزه", "عايزين", "عاوزين",
+  "بدي", "اريد", "ابغى", "ابغي", "بغيت", "نبغي", "ابي", "احتاج", "اود",
+  "محتاج", "محتاجه", "محتاجين",
+  "ابعتلي", "ابعت", "ابعتي", "ابعتولي", "ارسل", "ارسللي",
+  "want", "wants", "need", "needs", "would",
+  "mochte", "will", "brauche", "brauchst", "brauchen",
+  "veux", "veut", "voudrais", "besoin",
+  "send", "give", "gib",
+];
+// Non-person nouns: «اسم» + one of these names a THING, not a person —
+// «عايز اسم الدرس», «the name of the lesson», «der Name der Lektion»,
+// «le nom de la leçon» must NOT hit the name intent.
+const THING_NOUNS = [
+  "درس", "دروس", "كتاب", "كتب", "مستوي", "مستويات", "تطبيق", "تطبيقات",
+  "برنامج", "برامج", "بوت", "امتحان", "امتحانات", "شهاده", "شهادات",
+  "فيديو", "فيديوهات", "صوره", "صور", "قناه", "قنوات", "صفحه", "صفحات",
+  "لينك", "رابط", "روابط", "موقع", "اغنيه", "اغاني", "كورس", "كورسات",
+  "محاضره", "محاضرات", "حلقه", "حلقات",
+  "كود", "كودي", "كيبورد", "مفاتيح", "لغه",
+  "lesson", "lessons", "book", "books", "level", "levels", "app", "apps",
+  "bot", "bots", "exam", "exams", "certificate", "certificates",
+  "video", "videos", "picture", "pictures", "channel", "channels",
+  "page", "pages", "link", "links", "website", "song", "songs",
+  "course", "courses", "code", "getcode", "keyboard", "tastatur",
+  "clavier", "language", "sprache", "langue",
+  "lektion", "lektionen", "buch", "bucher", "stufe", "stufen",
+  "prufung", "prufungen", "zertifikat", "zertifikate", "seite", "seiten",
+  "kanal", "kanale",
+  "lecon", "lecons", "livre", "livres", "niveau", "niveaux",
+  "examen", "examens", "certificat", "certificats", "chaine", "chaines",
+  "lien", "liens", "cours", "site", "chanson", "chansons",
+];
 
 // A word+context match: the trigger word plus an intent context word.
 // «معني»/«يعني» block it (dictionary question about that word).
 const wordContextMatch = (tokens, words, context) =>
   hasWord(tokens, words) && hasWord(tokens, context) && !isDictionaryQuestion(tokens);
+
+// A bare intent word + «؟»/«?» is a QUESTION about that thing, not a
+// dictionary lookup («الكود؟» → get-code; «سلام؟» stays a lookup).
+// Conservative: only the clear intent words below.
+const QUESTION_WORDS = {
+  "الكود": "getcode", "code": "getcode",
+  "الشهاده": "certificate", "certificate": "certificate",
+  "zertifikat": "certificate", "certificat": "certificate",
+  "الدروس": "learning", "الدرس": "learning",
+  "lessons": "learning", "lesson": "learning",
+  "lektion": "learning", "lecon": "learning",
+  "الكيبورد": "keyboard", "keyboard": "keyboard",
+  "tastatur": "keyboard", "clavier": "keyboard",
+  "التطبيق": "download", "البرنامج": "download",
+  "app": "download", "اللينك": "download", "لينك": "download",
+  "link": "download", "الرابط": "download", "رابط": "download",
+};
+
+// Bare command names typed without the slash («getcode») are not
+// dictionary words — point to the command, like the command itself.
+const BARE_COMMANDS = {
+  getcode: "getcode",
+  learnhere: "learning", menu: "learning",
+  copticname: "name",
+  links: "download",
+  start: "botinfo",
+  keyboard: "keyboard",
+};
+
+// ---------------------------------------------------------------------------
+// Second-chance pass for typos and missing spaces («الكوود»,
+// «عايزاتعلم»): squeeze repeated letters and re-check with spaces
+// removed. It only re-runs the INTENT checks, never translate/meaning
+// extraction — a typo'd dictionary word stays a dictionary word. It
+// never runs on a dictionary question («يعني ايه تعلم») or on a
+// «كلمه» pronunciation ask («ايه نطق كلمه X»).
+// ---------------------------------------------------------------------------
+// Substring matching needs long-enough words: a 1–2 letter context
+// word («me», «t», «ou») is a substring of almost anything («me» is
+// inside «name»), so the fallback ignores words shorter than 3 letters.
+const joinedHasWord = (joined, words) =>
+  words.some((word) => word.length >= 3 && joined.includes(squeeze(word)));
+const joinedHasPhrase = (joined, phrases) =>
+  phrases.some((phrase) => joined.includes(squeeze(phrase.replace(/\s+/gu, ""))));
+// A context word that IS the trigger word («code» in its own context)
+// must not satisfy both sides from the same substring — otherwise a
+// bare «code» would match itself in the fallback.
+const joinedWordContext = (joined, words, context) =>
+  joinedHasWord(joined, words) &&
+  joinedHasWord(joined, context.filter((word) => !words.includes(word)));
+
+function matchFallback(normalized, tokens) {
+  if (isDictionaryQuestion(tokens)) return null;
+  if (
+    hasWord(tokens, ["نطق", "انطق", "pronounce", "pronunciation", "aussprache", "prononciation", "prononcer"]) &&
+    hasWord(tokens, ["كلمه", "word", "wort", "mot"])
+  ) return null;
+  const joined = squeeze(normalized.replace(/\s+/gu, ""));
+  // 1. get-code
+  if (
+    joinedHasPhrase(joined, GETCODE_PHRASES) ||
+    joinedWordContext(joined, GETCODE_WORDS, GETCODE_CONTEXT)
+  ) return { id: "getcode", answer: FAQ_ANSWERS.getcode };
+  // 2. certificate
+  if (
+    joinedHasPhrase(joined, CERTIFICATE_PHRASES) ||
+    joinedWordContext(joined, CERTIFICATE_WORDS, CERTIFICATE_CONTEXT)
+  ) return { id: "certificate", answer: FAQ_ANSWERS.certificate };
+  // 3. learning
+  if (
+    joinedHasPhrase(joined, LEARNING_PHRASES) ||
+    joinedWordContext(joined, LEARNING_WORDS, LEARNING_CONTEXT)
+  ) return { id: "learning", answer: FAQ_ANSWERS.learning };
+  // 4. bot-info
+  if (
+    joinedHasPhrase(joined, BOTINFO_PHRASES) ||
+    joinedWordContext(joined, BOTINFO_WORDS, BOTINFO_CONTEXT)
+  ) return { id: "botinfo", answer: FAQ_ANSWERS.botinfo };
+  // 5. download
+  if (
+    joinedHasPhrase(joined, DOWNLOAD_PHRASES) ||
+    (joinedHasWord(joined, DOWNLOAD_VERBS) && joinedHasWord(joined, DOWNLOAD_NOUNS)) ||
+    (joinedHasWord(joined, ["احمل", "انزل", "حمل", "download"]) &&
+      joinedHasWord(joined, DOWNLOAD_CONTEXT)) ||
+    (joinedHasWord(joined, ["لينك", "رابط", "link", "lien", "links", "liens"]) &&
+      joinedHasWord(joined, ["تحميل", "تطبيق", "برنامج", "app", "download", "telechargement", "herunterladen"]))
+  ) return { id: "download", answer: FAQ_ANSWERS.download };
+  // 6. keyboard
+  if (
+    joinedHasPhrase(joined, KEYBOARD_PHRASES) ||
+    joinedWordContext(joined, KEYBOARD_WORDS, KEYBOARD_CONTEXT) ||
+    (joinedHasWord(joined, ["اكتب", "اكتبلي", "اكتبي", "write", "type", "schreiben", "schreib", "ecrire", "ecris"]) &&
+      joinedHasWord(joined, ["بالقبطي", "قبطي", "قبطيه", "بالحروف", "coptic", "koptisch", "copte"]) &&
+      !joinedHasWord(joined, NAME_WORDS))
+  ) return { id: "keyboard", answer: FAQ_ANSWERS.keyboard };
+  // 7. name (the thing-noun guardrail reads the real tokens, whole-word,
+  // so «بوتروس» never trips on «بوت»).
+  if (
+    (joinedHasWord(joined, NAME_VERBS) &&
+      joinedHasWord(joined, NAME_WORDS) &&
+      joinedHasWord(joined, NAME_COPTIC_WORDS)) ||
+    (((joinedHasWord(joined, NAME_POSSESSIVE) &&
+      joinedHasWord(joined, [...WANT, ...HOW])) ||
+      joinedHasPhrase(joined, NAME_POSSESSIVE_PHRASES)) &&
+      joinedHasWord(joined, NAME_COPTIC_WORDS)) ||
+    (joinedHasWord(joined, NAME_NEED_VERBS.filter((verb) => !NAME_WORDS.includes(verb))) &&
+      joinedHasWord(joined, NAME_WORDS) &&
+      !hasWord(tokens, THING_NOUNS))
+  ) return { id: "name", answer: FAQ_ANSWERS.name };
+  return null;
+}
 
 export function matchFaq(text) {
   const raw = String(text ?? "").trim();
@@ -278,29 +797,62 @@ export function matchFaq(text) {
   if (raw.startsWith("/")) return null;
   if (TAP_LABELS.has(raw)) return null;
 
+  // «الكود؟» / «code?» — one word + a question mark is a question
+  // about that thing (squeezed too, so «الكوود؟» counts).
+  const questionOnly = raw.replace(/[؟?]+$/u, "").trim();
+  if (questionOnly && questionOnly !== raw) {
+    const qTokens = tokensOf(normalizeFaqText(questionOnly));
+    if (qTokens.length === 1) {
+      const hit = QUESTION_WORDS[qTokens[0]] ?? QUESTION_WORDS[squeeze(qTokens[0])];
+      if (hit) return { id: hit, answer: FAQ_ANSWERS[hit] };
+    }
+  }
+
   const normalized = normalizeFaqText(raw);
   const tokens = tokensOf(normalized);
   if (!tokens.length) return null;
 
+  // Bare command names typed without the slash («getcode», «learnhere»,
+  // «start») are not dictionary words — point to the command.
+  if (tokens.length === 1 && BARE_COMMANDS[tokens[0]]) {
+    const id = BARE_COMMANDS[tokens[0]];
+    return { id, answer: FAQ_ANSWERS[id] };
+  }
+
   // --- Translate first: it can return null early (one word → dictionary).
+  // A dictionary question wins over a translate verb that is not first
+  // («يعني ايه ترجم» / «what does translate mean» are meaning questions,
+  // not translate requests); a leading «ترجم» keeps its old priority.
   const translateWords = tokens.filter(isTranslateWord);
-  if (translateWords.length > 0) {
+  const translateFirst = tokens.length > 0 && isTranslateWord(tokens[0]);
+  if (translateWords.length > 0 && (translateFirst || !isDictionaryQuestion(tokens))) {
     // «عايز اتعلم الترجمه»: «ترجمه» here is the TOPIC (translation as a
     // subject), not a request to translate — let the learning intent win.
     const nounOnly = translateWords.every(isTranslateNoun);
     if (!(nounOnly && hasWord(tokens, LEARNING_WORDS))) {
-      // A bare noun request («عايز ترجمة») names no word at all: the
-      // want-word is not content, so 0 content words → A8.
+      // A bare noun request («عايز ترجمة» / «ممكن ترجمه») names no word
+      // at all: the want/how word is not content, so 0 content words → A8.
       const content = tokens.filter(
         (token) =>
           !isTranslateWord(token) &&
           !isLanguageWord(token) &&
           !isFillerWord(token) &&
-          !(nounOnly && hasWord([token], WANT)),
+          !(nounOnly && hasWord([token], [...WANT, ...HOW])),
       );
-      // «ترجم اسمي» is a name ask, not a translation: the name intent
-      // owns «اسمي» even when it rides in as a translate content word.
-      if (content.length === 1 && hasWord(content, NAME_POSSESSIVE)) {
+      // «ترجم اسمي» / «translate my name» is a name ask, not a
+      // translation: the name intent owns the name word even when it
+      // rides in as a translate content word. Same for two content
+      // words when one of them is a name word («ترجم اسم مينا») —
+      // unless the other word names a thing («ترجم اسم الكتاب» → A8).
+      const isNameContentWord = (token) => hasWord([token], NAME_WORDS);
+      if (content.length === 1 && isNameContentWord(content[0])) {
+        return { id: "name", answer: FAQ_ANSWERS.name };
+      }
+      if (
+        content.length === 2 &&
+        content.some(isNameContentWord) &&
+        !content.some((token) => hasWord([token], THING_NOUNS))
+      ) {
         return { id: "name", answer: FAQ_ANSWERS.name };
       }
       if (content.length !== 1) {
@@ -318,8 +870,11 @@ export function matchFaq(text) {
   const meaningWord = extractMeaningWord(tokens);
   if (meaningWord) return { id: "meaningWord", word: meaningWord };
 
-  // Guardrail: a bare single word could be a dictionary lookup.
-  if (tokens.length < 2) return null;
+  // Guardrail: a bare single word could be a dictionary lookup — but
+  // the fallback still gets a look, because one TOKEN can hold a whole
+  // question («عايزاتعلم»); the fallback needs a trigger word AND a
+  // context word, so a bare dictionary word still falls through.
+  if (tokens.length < 2) return matchFallback(normalized, tokens);
 
   // --- 1. get-code ---
   if (
@@ -341,7 +896,8 @@ export function matchFaq(text) {
   if (
     hasAnyPhrase(tokens, LEARNING_PHRASES) ||
     (wordContextMatch(tokens, LEARNING_WORDS, LEARNING_CONTEXT) &&
-      !(hasWord(tokens, ["نطق", "انطق"]) && hasWord(tokens, ["كلمه"])))
+      !(hasWord(tokens, ["نطق", "انطق", "pronounce", "pronunciation", "aussprache", "prononciation", "prononcer"]) &&
+        hasWord(tokens, ["كلمه", "word", "wort", "mot"])))
   ) {
     return { id: "learning", answer: FAQ_ANSWERS.learning };
   }
@@ -362,8 +918,8 @@ export function matchFaq(text) {
     (hasWord(tokens, ["احمل", "انزل", "حمل", "download"]) &&
       hasWord(tokens, DOWNLOAD_CONTEXT) &&
       !isDictionaryQuestion(tokens)) ||
-    (hasWord(tokens, ["لينك", "رابط"]) &&
-      hasWord(tokens, ["تحميل", "تطبيق", "برنامج", "app"]))
+    (hasWord(tokens, ["لينك", "رابط", "link", "lien", "links", "liens"]) &&
+      hasWord(tokens, ["تحميل", "تطبيق", "برنامج", "app", "download", "telechargement", "herunterladen"]))
   ) {
     return { id: "download", answer: FAQ_ANSWERS.download };
   }
@@ -372,11 +928,12 @@ export function matchFaq(text) {
   if (
     hasAnyPhrase(tokens, KEYBOARD_PHRASES) ||
     wordContextMatch(tokens, KEYBOARD_WORDS, KEYBOARD_CONTEXT) ||
-    // «عايز اكتب بالقبطي» / «ازاي اكتب قبطي»: writing in Coptic is the
-    // keyboard — but a NAME word («اكتب اسمي بالقبطي») belongs to the
-    // name intent below, so the name words exclude it here.
-    (hasWord(tokens, ["اكتب", "اكتبلي", "اكتبي"]) &&
-      hasWord(tokens, ["بالقبطي", "قبطي", "قبطيه", "بالحروف"]) &&
+    // «عايز اكتب بالقبطي» / «ازاي اكتب قبطي» / «how do I type in
+    // Coptic»: writing in Coptic is the keyboard — but a NAME word
+    // («اكتب اسمي بالقبطي») belongs to the name intent below, so the
+    // name words exclude it here.
+    (hasWord(tokens, ["اكتب", "اكتبلي", "اكتبي", "write", "type", "schreiben", "schreib", "ecrire", "ecris"]) &&
+      hasWord(tokens, ["بالقبطي", "قبطي", "قبطيه", "بالحروف", "coptic", "koptisch", "copte"]) &&
       !hasWord(tokens, NAME_WORDS))
   ) {
     return { id: "keyboard", answer: FAQ_ANSWERS.keyboard };
@@ -388,13 +945,25 @@ export function matchFaq(text) {
       hasWord(tokens, NAME_WORDS) &&
       hasWord(tokens, NAME_COPTIC_WORDS)) ||
     // «عايز اسمي بالقبطي» / «اسمي بالقبطي ايه»: a possessive name word
-    // + «بالقبطي» with a question word needs no «اكتب».
-    (hasWord(tokens, NAME_POSSESSIVE) &&
-      hasWord(tokens, NAME_COPTIC_WORDS) &&
-      hasWord(tokens, [...WANT, ...HOW]))
+    // + Coptic with a question word needs no «اكتب». The Latin twins
+    // («my name in Coptic», «mein Name auf Koptisch», «mon nom en
+    // copte») need no verb at all — the possessive phrase + Coptic is
+    // the ask by itself.
+    (((hasWord(tokens, NAME_POSSESSIVE) &&
+      hasWord(tokens, [...WANT, ...HOW])) ||
+      hasAnyPhrase(tokens, NAME_POSSESSIVE_PHRASES)) &&
+      hasWord(tokens, NAME_COPTIC_WORDS)) ||
+    // «محتاج اسم مينا» / «عايز اسمي» / «I need the name Mina»: a
+    // want/need verb + a name word names a PERSON — unless the name
+    // word belongs to a thing («عايز اسم الدرس» is excluded by
+    // THING_NOUNS; it still reaches learning via «درس» above).
+    (hasWord(tokens, NAME_NEED_VERBS) &&
+      hasWord(tokens, NAME_WORDS) &&
+      !hasWord(tokens, THING_NOUNS))
   ) {
     return { id: "name", answer: FAQ_ANSWERS.name };
   }
 
-  return null;
+  // Second-chance pass: typos and missing spaces («الكوود»، «عايزاتعلم»).
+  return matchFallback(normalized, tokens);
 }
