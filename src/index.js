@@ -1766,6 +1766,8 @@ https://t.me/Coptic2_bot
 
 ندعوكم لمشاركة هذا العمل مع جميع أحبائكم وأصدقائكم والمهتمين باللغة القبطية والتراث المصري القديم، للمساهمة في نشر المعرفة وإيصال هذا المشروع إلى أكبر عدد ممكن من المهتمين، حتى تعم الفائدة. 😍❤️
 
+وإذا تعذر عليك تحميل نسخة القاموس للاندرويد أو لديك أي استفسار، يمكنك التواصل مع مبرمج القاموس من خلا الفيسبوك: https://www.facebook.com/ebram55 أو من خلال الواتساب:  https://wa.me/@Ebram_El_masry أو من خلال التيليجرام: https://telegram.me/Abraam55 وسيتم ارسال لك نسخة ملف الـ APK جاهزة للتثبيت المباشر😍 
+
 ━━━━━━━━━━━━━━━━━━
 
 Ebram Merzik
@@ -1776,11 +1778,9 @@ Ebram Merzik
 // /share — السطر الختامي بعد الصورة: دعوة النشر والمشاركة.
 const SHARE_CLOSING_TEXT = "نرجو منك نشر ومشاركة البوست السابق في صفحتك وجروباتك ولكل احبائك ليستفيد الجميع من هذا العمل الضخم ❤️❤️😍";
 
-// The /links content itself (v2 announcement + poster + share line): the
-// announcement lists the download links for EVERY system — Android, iOS,
-// Windows, Mac (Apple Silicon + Intel), Linux, the website and the three
-// bots — so the FAQ download entry sends this whole content, never a
-// pointer to /links.
+// /share sends the announcement (SHARE_TEXT) + poster + share line.
+// The FAQ download entry sends the LINKS LIST instead (sendLinksList):
+// «عايز انزل البرنامج» wants the links, not the announcement.
 async function sendLinksContent(env, chatId) {
   await telegram(env, "sendMessage", { chat_id: chatId, text: SHARE_TEXT, parse_mode: "HTML", disable_web_page_preview: true });
   const photoRes = await telegram(env, "sendPhoto", { chat_id: chatId, photo: SHARE_POSTER_URL });
@@ -1788,6 +1788,30 @@ async function sendLinksContent(env, chatId) {
     await telegram(env, "sendMessage", { chat_id: chatId, text: `⚠️ عذراً، لم أتمكن من إرسال صورة الإعلان.\nالسبب من تليجرام: ${photoRes?.description ?? "unknown"}` });
   }
   await telegram(env, "sendMessage", { chat_id: chatId, text: SHARE_CLOSING_TEXT, disable_web_page_preview: true });
+}
+
+// /links — قائمة الروابط فقط (تصحيح المستخدم 4 ديسمبر ~07:23): الخمسة
+// الأولى كما كتبها هو حرفيًا، ثم السبعة الباقية من الإعلان بترتيب الإعلان
+// وبنفس أسلوب «إيموجي التسمية: الرابط» — 12 رابطًا، بلا نص إعلان ولا صورة.
+const LINKS_TEXT = `🔗 روابط القاموس القبطي Ⲭⲏⲙⲓ
+📲 التطبيق (أندرويد): https://is.gd/copticdictionary
+🌐 الموقع الإلكتروني: https://copticdictionry.neocities.org/
+📱 تيليجرام: https://t.me/Coptic_Dictionary_bot
+💬 ماسنجر: https://m.me/Copticdictionary
+🟢 واتساب: https://wa.me/message/WSYPILDL7WV7C1
+🍏 تطبيق الآيفون (iOS): https://copticdictionry.neocities.org/iphone
+🎬 فيديو شرح تثبيت تطبيق الآيفون: https://is.gd/khmi_iphone_vid
+🪟 تطبيق الويندوز (Windows): https://is.gd/khmi_windows
+💻 تطبيق الماك بمعالجات Apple Silicon (M1 وما بعدها): https://is.gd/khmi_mac_m1
+🖥️ تطبيق الماك بمعالجات Intel: https://is.gd/khmi_mac_intel
+🐧 تطبيق لينكس (Linux): https://is.gd/khmi_linux
+📚 بوت تعلم اللغات القديمة: https://t.me/Coptic2_bot
+`;
+
+// /links sends ONLY the links list — one message, no announcement text,
+// no poster, no closing line (user correction 4 Dec ~07:23).
+async function sendLinksList(env, chatId) {
+  await telegram(env, "sendMessage", { chat_id: chatId, text: LINKS_TEXT, disable_web_page_preview: true });
 }
 
 // ---- KHMI_NOFICATION watch (طلب المستخدم 27 نوفمبر 2026) ----
@@ -4883,7 +4907,7 @@ async function buildCommandsHelpText(env, userId) {
     ["/learnhere", "/learnhere — تعلم اللغة القبطية هنا"],
     ["/random", "/random — كلمة عشوائية من القاموس"],
     ["/contact", "/contact — تواصل مع إدارة البوت (أو زر «📞 تواصل مع الإدارة»)"],
-    ["/links", "/links — إعلان النسخة الثانية"],
+    ["/links", "/links — روابط المنصات: التطبيق والموقع والبوتات"],
     ["/share", "/share — مشاركة إعلان النسخة الثانية"],
     ["/copticname", "/copticname — اكتب اسمك بالحروف القبطية"],
   ];
@@ -7770,7 +7794,7 @@ const EXTRA_BOT_COMMANDS = [
   { command: "k", description: "لوحة مفاتيح قبطية (اختصار)" },
   { command: "kbd", description: "لوحة مفاتيح قبطية (اختصار)" },
   { command: "lang", description: "تغيير لغة الواجهة" },
-  { command: "links", description: "📢 إعلان النسخة الثانية" },
+  { command: "links", description: "روابط المنصات: التطبيق والموقع والبوتات" },
   { command: "share", description: "مشاركة إعلان النسخة الثانية" },
   { command: "khmi", description: "مراقبة تسجيلات الإشعارات (KHMI)" },
   { command: "copticname", description: "كتابة اسمك بالحروف القبطية" },
@@ -9712,9 +9736,9 @@ async function handleUpdate(update, env, ctx) {
     await sendLinksContent(env, message.chat.id);
     return;
   }
-  // /links — نفس إعلان النسخة الثانية مثل /share: النص أولًا، ثم الصورة، ثم سطر الدعوة للنشر.
+  // /links — قائمة الروابط فقط، بلا إعلان ولا صورة (تصحيح المستخدم 4 ديسمبر ~07:23).
   if (text === "/links") {
-    await sendLinksContent(env, message.chat.id);
+    await sendLinksList(env, message.chat.id);
     return;
   }
   if (text === "/stopbroadcast") {
@@ -10280,7 +10304,9 @@ async function handleUpdate(update, env, ctx) {
         return;
       }
       if (faq.id === "download") {
-        await sendLinksContent(env, message.chat.id);
+        // Download intent wants the LINKS LIST, not the announcement
+        // (user correction 4 Dec ~07:23).
+        await sendLinksList(env, message.chat.id);
         return;
       }
       if (faq.id === "keyboard") {

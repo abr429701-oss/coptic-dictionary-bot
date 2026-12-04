@@ -137,7 +137,7 @@ test("user-menu: the /start commands list shows /menu after /learn", async () =>
     "/learnhere — تعلم اللغة القبطية هنا",
     "/random — كلمة عشوائية من القاموس",
     "/contact — تواصل مع إدارة البوت (أو زر «📞 تواصل مع الإدارة»)",
-    "/links — إعلان النسخة الثانية",
+    "/links — روابط المنصات: التطبيق والموقع والبوتات",
     "/share — مشاركة إعلان النسخة الثانية",
     "/copticname — اكتب اسمك بالحروف القبطية",
   ], "the general section lists the nine commands with /menu after /learn");
@@ -152,10 +152,32 @@ test("user-menu: /share sends the announcement first, then the poster photo, the
   assert.equal(methods.length, 3, "exactly three sends: text, photo, text");
   assert.ok(methods[0].url.endsWith("/sendMessage"), "announcement text goes first");
   assert.match(methods[0].payload.text, /إطلاق النسخة الثانية من تطبيق القاموس القبطي الناطق/u, "first message is the announcement");
+  // The announcement text is verbatim the user's canonical v3 file
+  // (3,677 chars — one Telegram message, under the 4096 cap).
+  const canonical = readFileSync(resolve(testRoot, "..", "share-announcement-v3-full.txt"), "utf8");
+  assert.equal(methods[0].payload.text, canonical, "the /share text matches the canonical v3 announcement byte-for-byte");
+  assert.ok(methods[0].payload.text.length < 4096, "the announcement fits in one Telegram message");
   assert.ok(methods[1].url.endsWith("/sendPhoto"), "poster photo second");
   assert.match(String(methods[1].payload.photo), /r2\.dev\/poster-v10\.jpg/u, "photo is the R2 poster");
   assert.ok(methods[2].url.endsWith("/sendMessage"), "closing line last");
   assert.match(methods[2].payload.text, /نرجو منك نشر ومشاركة البوست السابق/u, "last message asks the user to share it");
+});
+
+test("user-menu: /links sends ONLY the 12-link list, one message, no announcement and no poster", async () => {
+  invalidateHiddenUiCache();
+  const kvEnv = { ...env, USERS: fakeKv() };
+  seedUser(kvEnv, 67, "مينا");
+  const calls = await say(kvEnv, 67, "/links");
+  const methods = calls.filter((c) => c.url.includes("/sendMessage") || c.url.includes("/sendPhoto"));
+  assert.equal(methods.length, 1, "exactly one send: the links list");
+  assert.ok(methods[0].url.endsWith("/sendMessage"), "the links list goes as one text message");
+  const canonical = readFileSync(resolve(testRoot, "..", "links-list-v1-full.txt"), "utf8");
+  assert.equal(methods[0].payload.text, canonical, "the /links text matches the canonical 12-link list byte-for-byte");
+  for (const url of ["https://is.gd/copticdictionary", "https://copticdictionry.neocities.org/", "https://t.me/Coptic_Dictionary_bot", "https://m.me/Copticdictionary", "https://wa.me/message/WSYPILDL7WV7C1", "https://copticdictionry.neocities.org/iphone", "https://is.gd/khmi_iphone_vid", "https://is.gd/khmi_windows", "https://is.gd/khmi_mac_m1", "https://is.gd/khmi_mac_intel", "https://is.gd/khmi_linux", "https://t.me/Coptic2_bot"]) {
+    assert.ok(methods[0].payload.text.includes(url), `the links list must contain ${url}`);
+  }
+  assert.ok(!methods[0].payload.text.includes("إطلاق النسخة الثانية"), "no announcement text in /links");
+  assert.ok(!methods[0].payload.text.includes("نرجو منك نشر ومشاركة البوست السابق"), "no share closing line in /links");
 });
 
 test("user-menu: a command hidden with /hidebutton disappears from the /start list for users, but not for the admin", async () => {

@@ -1193,7 +1193,7 @@ test("worker: asking what the bot does shows the MAIN MENU (welcome + commands)"
   assert.ok(!toUser.some((c) => String(c.payload.text ?? "").includes("اكتب الأمر")), "no pointer text");
 });
 
-test("worker: asking to download sends the full /links content for all systems", async () => {
+test("worker: asking to download sends the /links LINKS LIST (12 links, no announcement)", async () => {
   const calls = [];
   fakeTelegramApi(calls);
   const chatId = 9122;
@@ -1201,17 +1201,19 @@ test("worker: asking to download sends the full /links content for all systems",
     message: { message_id: 1, text: "عايز احمل البرنامج", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 1 },
   }), env);
   const toUser = sendMessagesTo(calls, chatId);
-  assert.ok(toUser.length >= 1);
-  const announcement = String(toUser[0].payload.text ?? "");
-  assert.match(announcement, /إطلاق النسخة الثانية/u);
-  // Every system is covered in the one message: Android, iOS, Windows,
-  // Mac (M1 + Intel), Linux, the website and the bots.
-  for (const system of ["الأندرويد", "الآيفون", "الويندوز", "الماك", "لينكس", "الموقع الإلكتروني", "بوت تيليجرام"]) {
-    assert.ok(announcement.includes(system), `the announcement must cover ${system}`);
+  assert.equal(toUser.length, 1, "the download intent sends exactly one message: the links list");
+  const links = String(toUser[0].payload.text ?? "");
+  // Verbatim the canonical 12-link list (user's 5 first, then the 7
+  // remaining links from the announcement, in announcement order).
+  const canonical = readFileSync(resolve(testRoot, "..", "links-list-v1-full.txt"), "utf8");
+  assert.equal(links, canonical, "the download reply is the canonical 12-link list byte-for-byte");
+  for (const url of ["https://is.gd/copticdictionary", "https://copticdictionry.neocities.org/", "https://t.me/Coptic_Dictionary_bot", "https://m.me/Copticdictionary", "https://wa.me/message/WSYPILDL7WV7C1", "https://copticdictionry.neocities.org/iphone", "https://is.gd/khmi_iphone_vid", "https://is.gd/khmi_windows", "https://is.gd/khmi_mac_m1", "https://is.gd/khmi_mac_intel", "https://is.gd/khmi_linux", "https://t.me/Coptic2_bot"]) {
+    assert.ok(links.includes(url), `the links list must contain ${url}`);
   }
-  const photos = calls.filter((c) => c.url.endsWith("/sendPhoto") && String(c.payload?.photo ?? "") === "https://pub-e39b5be260724e0ea1bbf6a7db089987.r2.dev/poster-v10.jpg");
-  assert.ok(photos.length >= 1, "the v2 poster is sent");
-  assert.ok(toUser.some((c) => String(c.payload.text ?? "").includes("نرجو منك نشر ومشاركة البوست السابق")), "the share closing line is sent");
+  assert.ok(!links.includes("إطلاق النسخة الثانية"), "no announcement text in the download reply");
+  const photos = calls.filter((c) => c.url.endsWith("/sendPhoto") && String(c.payload?.chat_id) === String(chatId));
+  assert.equal(photos.length, 0, "no poster photo for the download intent");
+  assert.ok(!toUser.some((c) => String(c.payload.text ?? "").includes("نرجو منك نشر ومشاركة البوست السابق")), "no share closing line for the download intent");
 });
 
 test("worker: asking for the keyboard opens the Coptic keyboard composer", async () => {

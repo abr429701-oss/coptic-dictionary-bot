@@ -21,7 +21,7 @@
 // - name → the Coptic name itself (copticNameReply); no name in the
 //   message → the registered name, else ask for the name directly
 // - botinfo → the MAIN MENU itself (sendWelcome + buildCommandsHelpText)
-// - download → the full /links content (announcement + poster + share line)
+// - download → the /links LINKS LIST (12 links, no announcement text)
 // - keyboard → the Coptic keyboard composer itself
 // - translatePhrase → «الخاصية دي غير متاحة» (already a direct answer)
 // - translateOneWord / meaningWord → the dictionary search for the word
