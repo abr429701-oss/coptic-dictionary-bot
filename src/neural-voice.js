@@ -9,7 +9,7 @@
 // Modern Greco-Bohairic pronunciation.
 //
 // Audio is prebuilt by scripts/gen_audio_ipa_reader.mjs using Miguel [US Spanish],
-// except words whose Coptic spelling contains ϣ or ⲃ, which use Salli [US English].
+// except words whose Coptic spelling contains ϣ, ⲃ or ⲥ, which use Salli [US English].
 
 import { isSingleWordOgg, repeatSingleWordOgg } from "./ogg-repeat.js";
 export { isSingleWordOgg };

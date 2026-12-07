@@ -19,11 +19,11 @@ import { SINGLE_WORD_MARKER } from "../src/ogg-repeat.js";
 const run = promisify(execFile);
 const SITE = "https://ipa-reader.com/";
 const VOICE = process.env.IPA_VOICE ?? "Miguel";
-// Voice for words whose Coptic spelling contains ϣ (Shai) or ⲃ (Vida,
-// including capital Ⲃ). Salli is the site's own default voice
-// (US English, standard Polly engine).
+// Voice for words whose Coptic spelling contains ϣ (Shai), ⲃ (Vida,
+// including capital Ⲃ) or ⲥ (Sigma, including capital Ⲥ). Salli is the
+// site's own default voice (US English, standard Polly engine).
 const SALLI_VOICE = process.env.IPA_VOICE_SALLI ?? "Salli";
-const SALLI_LETTERS = ["ϣ", "ⲃ", "Ⲃ"];
+const SALLI_LETTERS = ["ϣ", "ⲃ", "Ⲃ", "ⲥ", "Ⲥ"];
 function voiceForRecord(record) {
   const coptic = String(record?.coptic ?? "");
   return SALLI_LETTERS.some((letter) => coptic.includes(letter)) ? SALLI_VOICE : VOICE;
@@ -101,7 +101,7 @@ for (const record of records) {
 }
 const jobs = [...jobsById.values()];
 const todo = jobs.slice(0, limit);
-console.log(`${todo.length} pending (of ${jobs.length}); site=${SITE}; voice=${VOICE}; salliVoice=${SALLI_VOICE} (words with ϣ or ⲃ); slow=${RATE}; repeats=${REPEATS}; pause=${BREAK_MS}ms; workers=${WORKERS}`);
+console.log(`${todo.length} pending (of ${jobs.length}); site=${SITE}; voice=${VOICE}; salliVoice=${SALLI_VOICE} (words with ϣ, ⲃ or ⲥ); slow=${RATE}; repeats=${REPEATS}; pause=${BREAK_MS}ms; workers=${WORKERS}`);
 
 async function downloadFromReader(page, ipa, voice) {
   await page.goto(SITE, { waitUntil: "domcontentloaded", timeout: 60000 });
