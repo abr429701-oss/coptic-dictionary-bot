@@ -1266,7 +1266,12 @@ test("learn-import: 9 removed commands no longer respond or list", async () => {
   // starved event loop needs more wall time, not a code change.
   calls = await sayMsg(kvEnv, 57, "/pronounce ⲁⲃⲃⲁ");
   const pronounceHit = await waitForCall(calls, (c) => c.method === "sendMessage" && /النقل الصوتي \(باللاتيني\)/u.test(String(c.payload?.text ?? "")), 15000);
-  assert.ok(pronounceHit, "/pronounce must still show the latin transliteration");
+  // DIAGNOSTIC (8 Dec 2026): the 15s poll expired on three consecutive CI
+  // runs while the same test passes locally in ~70ms — show what the
+  // /pronounce turn actually sent, so the next failure names the cause
+  // instead of just timing out (empty = handler never sent; "لم أجد" =
+  // lookup missed; anything else = text mismatch).
+  assert.ok(pronounceHit, `/pronounce must still show the latin transliteration; got: ${JSON.stringify(messageTexts(calls))}`);
 });
 
 test("learn-import: /menuadmin studio and manual menu commands are intact", async () => {
