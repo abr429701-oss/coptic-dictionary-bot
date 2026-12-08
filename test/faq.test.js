@@ -1205,7 +1205,7 @@ test("worker: asking to download sends the /links LINKS LIST (12 links, no annou
   const links = String(toUser[0].payload.text ?? "");
   // Verbatim the canonical 12-link list (user's 5 first, then the 7
   // remaining links from the announcement, in announcement order).
-  const canonical = readFileSync(resolve(testRoot, "..", "links-list-v1-full.txt"), "utf8");
+  const canonical = readFileSync(resolve(testRoot, "test", "fixtures", "links-list-v1-full.txt"), "utf8");
   assert.equal(links, canonical, "the download reply is the canonical 12-link list byte-for-byte");
   for (const url of ["https://is.gd/copticdictionary", "https://copticdictionry.neocities.org/", "https://t.me/Coptic_Dictionary_bot", "https://m.me/Copticdictionary", "https://wa.me/message/WSYPILDL7WV7C1", "https://copticdictionry.neocities.org/iphone", "https://is.gd/khmi_iphone_vid", "https://is.gd/khmi_windows", "https://is.gd/khmi_mac_m1", "https://is.gd/khmi_mac_intel", "https://is.gd/khmi_linux", "https://t.me/Coptic2_bot"]) {
     assert.ok(links.includes(url), `the links list must contain ${url}`);

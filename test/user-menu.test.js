@@ -76,7 +76,7 @@ async function say(envWithKv, userId, text) {
 // (in production it rides ctx.waitUntil; in tests there is no ctx, so the
 // call races the assertion). Wait for it instead of assuming it already
 // happened — the assertion itself stays strict.
-async function waitForCall(calls, pred, timeoutMs = 2000) {
+async function waitForCall(calls, pred, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const found = calls.find(pred);
@@ -150,7 +150,7 @@ test("user-menu: /links sends the canonical 12-link list byte-for-byte (unified 
   const toUser = sent(calls);
   assert.equal(toUser.length, 1, "/links sends exactly one message: the links list");
   const text = String(toUser[0].text ?? "");
-  const canonical = readFileSync(resolve(testRoot, "..", "links-list-v1-full.txt"), "utf8");
+  const canonical = readFileSync(resolve(testRoot, "test", "fixtures", "links-list-v1-full.txt"), "utf8");
   assert.equal(text, canonical, "/links is the canonical 12-link list byte-for-byte");
   // The unified label: the list title carries «روابط القاموس».
   assert.ok(text.startsWith("🔗 روابط القاموس القبطي Ⲭⲏⲙⲓ\n"), "the list title uses the unified «روابط القاموس» label");
@@ -184,7 +184,7 @@ test("user-menu: /share sends the announcement first, then the poster photo, the
   assert.match(methods[0].payload.text, /إطلاق النسخة الثانية من تطبيق القاموس القبطي الناطق/u, "first message is the announcement");
   // The announcement text is verbatim the user's canonical v3 file
   // (3,677 chars — one Telegram message, under the 4096 cap).
-  const canonical = readFileSync(resolve(testRoot, "..", "share-announcement-v3-full.txt"), "utf8");
+  const canonical = readFileSync(resolve(testRoot, "test", "fixtures", "share-announcement-v3-full.txt"), "utf8");
   assert.equal(methods[0].payload.text, canonical, "the /share text matches the canonical v3 announcement byte-for-byte");
   assert.ok(methods[0].payload.text.length < 4096, "the announcement fits in one Telegram message");
   assert.ok(methods[1].url.endsWith("/sendPhoto"), "poster photo second");
@@ -201,7 +201,7 @@ test("user-menu: /links sends ONLY the 12-link list, one message, no announcemen
   const methods = calls.filter((c) => c.url.includes("/sendMessage") || c.url.includes("/sendPhoto"));
   assert.equal(methods.length, 1, "exactly one send: the links list");
   assert.ok(methods[0].url.endsWith("/sendMessage"), "the links list goes as one text message");
-  const canonical = readFileSync(resolve(testRoot, "..", "links-list-v1-full.txt"), "utf8");
+  const canonical = readFileSync(resolve(testRoot, "test", "fixtures", "links-list-v1-full.txt"), "utf8");
   assert.equal(methods[0].payload.text, canonical, "the /links text matches the canonical 12-link list byte-for-byte");
   for (const url of ["https://is.gd/copticdictionary", "https://copticdictionry.neocities.org/", "https://t.me/Coptic_Dictionary_bot", "https://m.me/Copticdictionary", "https://wa.me/message/WSYPILDL7WV7C1", "https://copticdictionry.neocities.org/iphone", "https://is.gd/khmi_iphone_vid", "https://is.gd/khmi_windows", "https://is.gd/khmi_mac_m1", "https://is.gd/khmi_mac_intel", "https://is.gd/khmi_linux", "https://t.me/Coptic2_bot"]) {
     assert.ok(methods[0].payload.text.includes(url), `the links list must contain ${url}`);

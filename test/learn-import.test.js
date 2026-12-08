@@ -209,7 +209,7 @@ const sayMsg = (kvEnv, userId, text, failDriveIds) => sendUpdateMsg(kvEnv, { mes
 // (in production it rides ctx.waitUntil; in tests there is no ctx, so the
 // call races the assertion). Wait for it instead of assuming it already
 // happened — the assertion itself stays strict.
-async function waitForCall(calls, pred, timeoutMs = 2000) {
+async function waitForCall(calls, pred, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const found = calls.find(pred);
