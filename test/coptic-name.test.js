@@ -230,6 +230,12 @@ test("coptic-name: invalid input returns null", () => {
   assert.equal(transliterateNameToCoptic("!!!"), null);
 });
 
+test("coptic-name: مارتينا is a curated correction (no ⲁ between ⲣ and ⲧ)", () => {
+  assert.equal(transliterateNameToCoptic("مارتينا"), "Ⲙⲁⲣⲧⲓⲛⲁ");
+  assert.equal(transliterateNameToCoptic("Martina"), "Ⲙⲁⲣⲧⲓⲛⲁ");
+  assert.equal(copticNameReply("مارتينا"), "كتابة اسمك بالقبطية: Ⲙⲁⲣⲧⲓⲛⲁ");
+});
+
 test("coptic-name: reply text uses the exact requested wording", () => {
   assert.equal(copticNameReply("ابرام"), "كتابة اسمك بالقبطية: Ⲁⲃⲣⲁⲙ");
   assert.equal(copticNameReply("12345"), null);
