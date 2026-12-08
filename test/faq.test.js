@@ -456,8 +456,20 @@ test("name extraction: the name in the message rides on the result", () => {
   // A kinship word is not a name («اسم امي» names a person, not a name
   // string) — the caller falls back to the registered name / asks.
   assert.deepEqual(matchFaq("اكتب اسم امي بالقبطي"), { id: "name", name: null });
-  // Two names at once → no single extraction.
-  assert.deepEqual(matchFaq("عايز اسم مينا جرجس"), { id: "name", name: null });
+  // Two-part names stay whole (user 8 Dec 2026: «روماني صفوت» is one
+  // two-part name — the bot must write both parts, not just the first).
+  assert.deepEqual(matchFaq("عايز اسم مينا جرجس"), { id: "name", name: "مينا جرجس" });
+  assert.deepEqual(matchFaq("اكتبلي اسم روماني صفوت"), { id: "name", name: "روماني صفوت" });
+  assert.deepEqual(matchFaq("محتاج اسم روماني صفوت"), { id: "name", name: "روماني صفوت" });
+  assert.deepEqual(matchFaq("اكتبلي اسم مينا"), { id: "name", name: "مينا" });
+  assert.deepEqual(matchFaq("اكتب اسم عبد الله"), { id: "name", name: "عبد الله" });
+  assert.deepEqual(matchFaq("I need the name Romany Safwat"), { id: "name", name: "Romany Safwat" });
+  // Trailing framing ends the name: urgency / politeness are not part
+  // of it («محتاج اسم مينا ضروري» → «مينا»).
+  assert.deepEqual(matchFaq("محتاج اسم مينا ضروري"), { id: "name", name: "مينا" });
+  assert.deepEqual(matchFaq("اكتبلي اسم روماني صفوت لو سمحت"), { id: "name", name: "روماني صفوت" });
+  // A thing's name is still not a person («اكتبلي اسم الدرس»).
+  assert.notEqual(matchFaq("اكتبلي اسم الدرس")?.id, "name");
 });
 
 // ---------------------------------------------------------------------------
@@ -953,6 +965,18 @@ test("worker: «محتاج اسم مينا» answers with the name in Coptic dir
   const toUser = sendMessagesTo(calls, chatId);
   assert.ok(toUser.length >= 1);
   assert.equal(toUser[0].payload.text, "كتابة اسمك بالقبطية: Ⲙⲏⲛⲁ");
+});
+
+test("worker: «اكتبلي اسم روماني صفوت» answers with BOTH parts in Coptic (user 8 Dec 2026)", async () => {
+  const calls = [];
+  fakeTelegramApi(calls);
+  const chatId = 9118;
+  await worker.fetch(updateRequest({
+    message: { message_id: 1, text: "اكتبلي اسم روماني صفوت", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 1 },
+  }), env);
+  const toUser = sendMessagesTo(calls, chatId);
+  assert.ok(toUser.length >= 1);
+  assert.equal(toUser[0].payload.text, "كتابة اسمك بالقبطية: Ⲣⲟⲩⲙⲁⲛⲓ Ⲥⲁϥⲟⲩⲧ");
 });
 
 test("worker: a phrase-translation request gets «الخاصية دي غير متاحة»", async () => {

@@ -786,6 +786,11 @@ const NAME_NEED_VERBS = [
   "بدي", "اريد", "ابغى", "ابغي", "بغيت", "نبغي", "ابي", "احتاج", "اود",
   "محتاج", "محتاجه", "محتاجين",
   "ابعتلي", "ابعت", "ابعتي", "ابعتولي", "ارسل", "ارسللي",
+  // Write verbs: «اكتبلي اسم مينا» / «اكتب اسم روماني صفوت» is a name
+  // ask too (user 8 Dec 2026: the bot wrote only the first name). The
+  // keyboard intent is unaffected: it needs a Coptic word AND no name
+  // word, and «اكتب اسم الدرس» is still blocked by THING_NOUNS below.
+  "اكتب", "اكتبلي", "اكتبي",
   "want", "wants", "need", "needs", "would",
   "mochte", "will", "brauche", "brauchst", "brauchen",
   "veux", "veut", "voudrais", "besoin",
@@ -1147,11 +1152,13 @@ function matchFaqInner(text) {
 }
 
 // ---------------------------------------------------------------------------
-// Name extraction for the name intent: the one content word left after
+// Name extraction for the name intent: the content words left after
 // removing every framing word (want/need verbs, «اسم»/«name», «بالقبطي»,
 // translate words, language words, articles, pronouns). «محتاج اسم
-// مينا» → «مينا»; «عايز اسمي» → null (no name in the message — the
-// caller falls back to the registered name, else asks directly).
+// مينا» → «مينا»; «اكتبلي اسم روماني صفوت» → «روماني صفوت» (a
+// two-part name stays whole — user 8 Dec 2026); «عايز اسمي» → null
+// (no name in the message — the caller falls back to the registered
+// name, else asks directly).
 // Possessive/kinship words («اسمي», «امي», «ابي») are framing, not names.
 // The clitic check strips a leading «و» and the article prefixes
 // («ال»/«بال»/«لل») only to TEST membership — the returned name is the
@@ -1183,15 +1190,36 @@ function isNameExtractSkip(token) {
   return false;
 }
 export function extractFaqName(tokens) {
+  // Multi-word names (user 8 Dec 2026: «روماني صفوت» is two parts, the
+  // bot must write both): the content words, joined with spaces, up to
+  // the converter's 4-word limit. The name ENDS at the first stop word
+  // («محتاج اسم مينا ضروري» → «مينا», «اكتبلي اسم روماني صفوت لو
+  // سمحت» → «روماني صفوت»); a thing noun anywhere in it («اسم الدرس»)
+  // is not a person, so the whole extraction is null.
   const content = (tokens ?? []).filter((token) => !isNameExtractSkip(token));
-  if (content.length !== 1) return null;
-  const raw = content[0];
-  if (!/[\p{L}]/u.test(raw) || raw.length < 2) return null;
-  if (hasWord([raw], THING_NOUNS)) return null;
-  // Latin names go out capitalized («mina» → «Mina») so the
-  // transliterator capitalizes the Coptic first letter, like known names.
-  return /^[a-z]/u.test(raw) ? raw[0].toUpperCase() + raw.slice(1) : raw;
+  const words = [];
+  for (const token of content) {
+    if (NAME_EXTRACT_STOP.has(token)) break;
+    words.push(token);
+  }
+  if (words.length < 1 || words.length > 4) return null;
+  if (words.some((word) => !/[\p{L}]/u.test(word) || word.length < 2)) return null;
+  if (words.some((word) => hasWord([word], THING_NOUNS))) return null;
+  // Latin names go out capitalized («mina» → «Mina», «romany safwat» →
+  // «Romany Safwat») so the transliterator capitalizes the Coptic
+  // first letter, like known names.
+  return words
+    .map((word) => (/^[a-z]/u.test(word) ? word[0].toUpperCase() + word.slice(1) : word))
+    .join(" ");
 }
+
+// Words that END a name in the message: urgency, politeness, prepositions
+// and question words that trail the name («ضروري», «لو سمحت», «من فضلك»).
+// «و» (and) also ends it — «مينا وصفوت» names two people, not one name.
+const NAME_EXTRACT_STOP = new Set([
+  "ضروري", "لو", "سمحت", "فضلك", "من", "في", "على", "عن", "مع", "او", "و", "يا", "بوت",
+  "please", "bitte",
+]);
 
 // The matcher itself only detects the name intent; the extracted name
 // rides on the result so the caller can answer with the Coptic name

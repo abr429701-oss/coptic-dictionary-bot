@@ -218,6 +218,14 @@ test("coptic-name: priest titles at the start map to fixed Coptic words", () => 
   assert.equal(transliterateNameToCoptic("الاخت مريم"), "Ϯⲥⲱⲛⲓ Ⲙⲁⲣⲓⲁ");
   assert.equal(transliterateNameToCoptic("الاخت"), "Ϯⲥⲱⲛⲓ");
   assert.equal(transliterateNameToCoptic("أخي مينا"), "Ⲡⲁⲥⲟⲛ Ⲙⲏⲛⲁ");
+  // «معلم» title (user 8 Dec 2026): with ال → Ⲡⲓⲉ̀ⲡⲓⲥⲧⲁⲧⲏⲥ,
+  // bare → ⲉ̀ⲡⲓⲥⲧⲁⲧⲏⲥ; the damma on مُعلم/المُعلم is stripped
+  // before matching, and the title works with a two-part name.
+  assert.equal(transliterateNameToCoptic("المعلم روماني صفوت"), "Ⲡⲓⲉ̀ⲡⲓⲥⲧⲁⲧⲏⲥ Ⲣⲟⲩⲙⲁⲛⲓ Ⲥⲁϥⲟⲩⲧ");
+  assert.equal(transliterateNameToCoptic("معلم روماني"), "ⲉ̀ⲡⲓⲥⲧⲁⲧⲏⲥ Ⲣⲟⲩⲙⲁⲛⲓ");
+  assert.equal(transliterateNameToCoptic("المُعلم"), "Ⲡⲓⲉ̀ⲡⲓⲥⲧⲁⲧⲏⲥ");
+  assert.equal(transliterateNameToCoptic("مُعلم"), "ⲉ̀ⲡⲓⲥⲧⲁⲧⲏⲥ");
+  assert.equal(transliterateNameToCoptic("روماني صفوت"), "Ⲣⲟⲩⲙⲁⲛⲓ Ⲥⲁϥⲟⲩⲧ");
   assert.equal(transliterateNameToCoptic("اختي مريم"), "Ⲧⲁⲥⲱⲛⲓ Ⲙⲁⲣⲓⲁ");
   assert.equal(transliterateNameToCoptic("اخي"), "Ⲡⲁⲥⲟⲛ");
 });
