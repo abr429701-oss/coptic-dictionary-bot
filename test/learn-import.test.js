@@ -1257,12 +1257,11 @@ test("learn-import: 9 removed commands no longer respond or list", async () => {
   for (const name of removed) assert.ok(!names.includes(name), `${name} must not be listed for admins either`);
   assert.deepEqual(names, ["start", "keyboard", "learn", "learnhere", "contact", "random"], "the admin menu lists the same six commands");
   // The internal transliteration helper still works via /pronounce.
-  // TEMP-DEBUG (CI-only failure, 8 Dec 2026): log what /pronounce
-  // actually produced, and poll briefly in case the reply lands via a
-  // floating background task after sayMsg returns.
+  // Poll briefly for the reply: in CI it can land a moment after
+  // sayMsg returns (the handler's background tasks interleave under
+  // parallel load), and a straight assert flaked on it once.
   calls = await sayMsg(kvEnv, 57, "/pronounce ⲁⲃⲃⲁ");
   const pronounceHit = await waitForCall(calls, (c) => c.method === "sendMessage" && /النقل الصوتي \(باللاتيني\)/u.test(String(c.payload?.text ?? "")), 5000);
-  console.log("DEBUG301 pronounce matched:", Boolean(pronounceHit), "calls:", JSON.stringify(calls.filter((c) => c.method === "sendMessage").map((c) => String(c.payload?.text ?? "").slice(0, 120))));
   assert.ok(pronounceHit, "/pronounce must still show the latin transliteration");
 });
 
