@@ -1260,8 +1260,12 @@ test("learn-import: 9 removed commands no longer respond or list", async () => {
   // Poll briefly for the reply: in CI it can land a moment after
   // sayMsg returns (the handler's background tasks interleave under
   // parallel load), and a straight assert flaked on it once.
+  // 15s, not 5s: the 5s poll expired at exactly ~5009ms on two
+  // consecutive CI runs of deploy 48118129769 (8 Dec 2026) while the
+  // same test passes locally in ~70ms — under parallel CI load the
+  // starved event loop needs more wall time, not a code change.
   calls = await sayMsg(kvEnv, 57, "/pronounce ⲁⲃⲃⲁ");
-  const pronounceHit = await waitForCall(calls, (c) => c.method === "sendMessage" && /النقل الصوتي \(باللاتيني\)/u.test(String(c.payload?.text ?? "")), 5000);
+  const pronounceHit = await waitForCall(calls, (c) => c.method === "sendMessage" && /النقل الصوتي \(باللاتيني\)/u.test(String(c.payload?.text ?? "")), 15000);
   assert.ok(pronounceHit, "/pronounce must still show the latin transliteration");
 });
 
