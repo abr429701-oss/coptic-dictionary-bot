@@ -244,6 +244,13 @@ test("coptic-name: مارتينا is a curated correction (no ⲁ between ⲣ an
   assert.equal(copticNameReply("مارتينا"), "كتابة اسمك بالقبطية: Ⲙⲁⲣⲧⲓⲛⲁ");
 });
 
+test("coptic-name: منى / مني are the same name, both Ⲙⲟⲛⲁ (not Ⲙⲁⲛⲁ / Ⲙⲁⲛⲓ)", () => {
+  assert.equal(transliterateNameToCoptic("منى"), "Ⲙⲟⲛⲁ");
+  assert.equal(transliterateNameToCoptic("مني"), "Ⲙⲟⲛⲁ");
+  assert.equal(transliterateNameToCoptic("Mona"), "Ⲙⲟⲛⲁ");
+  assert.equal(copticNameReply("منى"), "كتابة اسمك بالقبطية: Ⲙⲟⲛⲁ");
+});
+
 test("coptic-name: reply text uses the exact requested wording", () => {
   assert.equal(copticNameReply("ابرام"), "كتابة اسمك بالقبطية: Ⲁⲃⲣⲁⲙ");
   assert.equal(copticNameReply("12345"), null);
