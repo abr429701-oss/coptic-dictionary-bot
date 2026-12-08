@@ -1,4 +1,4 @@
-name: Build word audio (IPA Reader Miguel + Salli)
+name: Build word audio (IPA Reader Miguel + Salli + Zeina)
 
 on:
   workflow_dispatch:
@@ -59,6 +59,7 @@ jobs:
         env:
           IPA_VOICE: Miguel
           IPA_VOICE_SALLI: Salli
+          IPA_VOICE_ZEINA: Zeina
           IPA_SLOW_FACTOR: "0.75"
           IPA_REPEATS: "1"
           IPA_BREAK_MS: "700"
