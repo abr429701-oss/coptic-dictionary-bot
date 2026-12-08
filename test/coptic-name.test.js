@@ -111,7 +111,7 @@ test("coptic-name: curated names are spelled correctly (Arabic + English)", () =
 test("coptic-name: fallback transliteration is readable for unknown names", () => {
   assert.equal(transliterateNameToCoptic("سالم"), "Ⲥⲁⲗⲓⲙ");
   assert.equal(transliterateNameToCoptic("كريم"), "Ⲕⲁⲣⲏⲙ");
-  assert.equal(transliterateNameToCoptic("منى"), "Ⲙⲁⲛⲁ");
+  assert.equal(transliterateNameToCoptic("هاني"), "Ϩⲁⲛⲓ");
   assert.equal(transliterateNameToCoptic("شادي"), "Ϣⲁⲇⲓ");
   assert.equal(transliterateNameToCoptic("Shady"), "Ϣⲁⲇⲓ");
   assert.equal(transliterateNameToCoptic("ابرام مرزق"), "Ⲁⲃⲣⲁⲙ Ⲙⲁⲣⲁⲍⲁⲕ");
