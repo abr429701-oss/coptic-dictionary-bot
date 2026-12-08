@@ -3023,7 +3023,7 @@ async function handleKeyboardCallback(env, callback, action, ctx, reactMessageId
   const text = keyboardComposerText(next);
   if (text !== message.text) await edit(text, copticKeyboardMarkup(reactMessageId));
 }
-async function ensureCommandMenu(env, userId) {
+export async function ensureCommandMenu(env, userId) {
   const admin = isAdmin(env, userId);
   const key = admin ? "admin" : "user";
   if (commandMenuReady.has(key)) return;

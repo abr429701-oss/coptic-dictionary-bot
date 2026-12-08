@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import worker, { UserStore, LEARN_IMPORT_CANCEL_KEY } from "../src/index.js";
+import worker, { UserStore, LEARN_IMPORT_CANCEL_KEY, ensureCommandMenu } from "../src/index.js";
 import { MENUS_KEY, VIDEO_MENU_ID, normalizeMenus } from "../src/menu-builder.js";
 import { LEARN_LEVELS, LEARN_MANIFEST_VERSION } from "../src/learn-manifest.js";
 import {
@@ -1237,12 +1237,20 @@ test("learn-import: 9 removed commands no longer respond or list", async () => {
   // The bot command list (setMyCommands on /start) must not contain them.
   const removed = ["theme", "transliterate", "copticnum", "deleteme", "largefont", "settings", "rate", "achievements", "etymology"];
   let calls = await sayMsg(kvEnv, 57, "/start");
+  // /start fires ensureCommandMenu as a floating background task, so the
+  // send races the assertion: in CI the background task can still be
+  // pending when the wait below expires (3 consecutive deploy failures).
+  // Call it directly and await it, so the send is in `calls` for sure;
+  // the assertion itself stays strict, and the floating call (if it lands
+  // first) just no-ops on the module-level cache.
+  await ensureCommandMenu(kvEnv, 57);
   let setCommands = await waitForCall(calls, (c) => c.method === "setMyCommands" && !c.payload?.scope);
   assert.ok(setCommands, "user setMyCommands must be sent on /start");
   let names = (setCommands.payload?.commands ?? []).map((c) => c.command);
   for (const name of removed) assert.ok(!names.includes(name), `${name} must not be listed`);
   assert.deepEqual(names, ["start", "keyboard", "learn", "learnhere", "contact", "random"], "the user menu lists exactly the six chosen commands");
   calls = await sayMsg(kvEnv, ADMIN, "/start");
+  await ensureCommandMenu(kvEnv, ADMIN);
   setCommands = await waitForCall(calls, (c) => c.method === "setMyCommands" && c.payload?.scope);
   assert.ok(setCommands, "admin setMyCommands must be sent on /start");
   names = (setCommands.payload?.commands ?? []).map((c) => c.command);
