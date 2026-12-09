@@ -73,7 +73,11 @@ const texts = (calls) => sent(calls).join("\n");
 
 async function registeredUser(kvEnv, userId) {
   await say(kvEnv, userId, "/start");
-  await say(kvEnv, userId, "اسم الاختبار");
+  // Realistic name with no FAQ trigger word: since the gate answers FAQ
+  // intents first (9 Dec 2026), «اسم الاختبار» would be read as an
+  // electronic-exam question («اختبار» is an exam word) and the user
+  // would never register.
+  await say(kvEnv, userId, "مينا جرجس");
 }
 
 test("translate dispatch: admin multi-word /translate answers with the sentence", async () => {

@@ -8217,6 +8217,95 @@ async function handleAdminDashboardCallback(env, callback, ctx) {
   if (action === "exportsearch") { await exportSearchHistoryCsv(env, chatId); return; }
   if (action === "findempty") { await setAdminFlow(env, callback.from.id, { kind: "findempty_wait" }); await telegram(env, "sendMessage", { chat_id: chatId, text: "✏️ أرسل اسم الحقل (A-I أو coptic/meaning/pronunciation/...) للعثور على الخلايا الفاضية فيه." }); return; }
 }
+// FAQ direct entry, shared by the normal flow and the first-time name
+// gate (9 Dec 2026): given a matchFaq result, send that intent's normal
+// reply. The caller decides what happens next (the normal flow returns;
+// the name gate re-asks for the name and stays in the gate). Every
+// branch handles the intent — the function always returns true.
+// The parallel search plan was prepared for the raw text, so the
+// meaning/translate-one-word branches must not use it — sendSearch
+// prepares a fresh plan for the word.
+async function dispatchFaqIntent(env, message, userId, user, faq, ctx) {
+  if (faq.id === "translateOneWord" || faq.id === "meaningWord") {
+    // One-word translate request / «معنى كلمة X» is the dictionary:
+    // search the word itself («ترجم سلام» searches «سلام»,
+    // «عايز اعرف معنى كلمة نعمة» searches «نعمة»).
+    await sendSearch(env, message.chat.id, faq.word, 0, undefined, ctx, message.message_id);
+    return true;
+  }
+  if (faq.id === "translatePhrase") {
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: faq.answer });
+    return true;
+  }
+  if (faq.id === "codeError") {
+    // Code error in the exam (user 4 Dec ~07:09, Telegram link
+    // ~07:15): his exact words + https://telegram.me/Abraam55 —
+    // the reply text carries the link, nothing else is added.
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: faq.answer });
+    return true;
+  }
+  if (faq.id === "getcode") {
+    await beginGetCodeFlow(env, message.chat.id, userId);
+    return true;
+  }
+  if (faq.id === "certificate") {
+    await saveUser(env, userId, { ...(user ?? {}), faqCertLevel: true });
+    patchRegisteredCache(userId, { faqCertLevel: true });
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: FAQ_CERT_LEVEL_TEXT });
+    return true;
+  }
+  // Learning, oral quiz and electronic exam share ONE entry: the
+  // level choice by number, then that level's lesson menu
+  // (faqLearnLevel + FAQ_LEARN_LEVEL_TEXT + openReplyMenu).
+  if (faq.id === "learning" || faq.id === "oralQuiz" || faq.id === "electronicExam") {
+    await saveUser(env, userId, { ...(user ?? {}), faqLearnLevel: true });
+    patchRegisteredCache(userId, { faqLearnLevel: true });
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: FAQ_LEARN_LEVEL_TEXT });
+    return true;
+  }
+  if (faq.id === "name") {
+    // A name in the message → the Coptic name itself, at once.
+    if (faq.name) {
+      const reply = copticNameReply(faq.name);
+      if (reply) {
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: reply });
+        return true;
+      }
+    }
+    // No name in the message («عايز اسمي») → the registered name.
+    if (user?.name) {
+      const reply = copticNameReply(user.name);
+      if (reply) {
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: reply });
+        return true;
+      }
+    }
+    // No name anywhere → ask for the name directly (a prompt, not a
+    // pointer — the existing copticNameAwaiting flow).
+    await saveUser(env, userId, { ...(user ?? {}), copticNameAwaiting: true });
+    patchRegisteredCache(userId, { copticNameAwaiting: true });
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✍️ اكتب اسمك بالعربي أو بالإنجليزي:" });
+    return true;
+  }
+  if (faq.id === "botinfo") {
+    // Main menu (user 4 Dec ~06:30): the /start menu itself — the
+    // welcome (photo + main reply keyboard) and the commands list.
+    await sendWelcome(env, message.chat.id, user?.name ?? displayName(message.from));
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: await buildCommandsHelpText(env, userId), parse_mode: "HTML", disable_web_page_preview: true });
+    return true;
+  }
+  if (faq.id === "download") {
+    // Download intent wants the LINKS LIST, not the announcement
+    // (user correction 4 Dec ~07:23).
+    await sendLinksList(env, message.chat.id);
+    return true;
+  }
+  if (faq.id === "keyboard") {
+    await openCopticKeyboard(env, message.chat.id, message.message_id);
+    return true;
+  }
+  return false;
+}
 async function handleUpdate(update, env, ctx) {
   userMemoFor(env)?.clear();
   normalizeMemo.clear();
@@ -10132,6 +10221,28 @@ async function handleUpdate(update, env, ctx) {
       return;
     }
     if (user?.awaitingName) {
+      // FAQ first (9 Dec 2026): a question/intent typed instead of a
+      // name must never be REGISTERED as the name — «يعني ايه مريم»,
+      // «اشرح البوت دا» and «عايز اسمي» are all letters, so
+      // isValidFullName alone would accept them. Answer the intent,
+      // re-ask for the name (FIRST_TIME_TEXT), and STAY in the gate;
+      // only a non-FAQ message is validated as a name below.
+      // Exception: a bare name intent with no name in the message
+      // («عايز اسمي») has no registered name to answer with, and its
+      // normal reply (opening a copticNameAwaiting session) would
+      // leave a stale session that hijacks the first message after
+      // registration — the gate's own prompt already asks for the
+      // name, so just re-send it.
+      const gateFaq = matchFaq(text);
+      if (gateFaq) {
+        if (gateFaq.id === "name" && !gateFaq.name) {
+          await telegram(env, "sendMessage", { chat_id: message.chat.id, text: FIRST_TIME_TEXT });
+          return;
+        }
+        await dispatchFaqIntent(env, message, userId, user, gateFaq, ctx);
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: FIRST_TIME_TEXT });
+        return;
+      }
       if (!isValidFullName(text)) {
         await telegram(env, "sendMessage", { chat_id: message.chat.id, text: NAME_RETRY_TEXT });
         return;
@@ -10230,86 +10341,8 @@ async function handleUpdate(update, env, ctx) {
     // never mistaken for an FAQ question. No match → current behavior.
     const faq = matchFaq(text);
     if (faq) {
-      if (faq.id === "translateOneWord" || faq.id === "meaningWord") {
-        // One-word translate request / «معنى كلمة X» is the dictionary:
-        // search the word itself («ترجم سلام» searches «سلام»,
-        // «عايز اعرف معنى كلمة نعمة» searches «نعمة»). The parallel
-        // search plan was prepared for the raw text, so it must not be
-        // used here — sendSearch prepares a fresh plan for the word.
-        await sendSearch(env, message.chat.id, faq.word, 0, undefined, ctx, message.message_id);
-        return;
-      }
-      if (faq.id === "translatePhrase") {
-        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: faq.answer });
-        return;
-      }
-      if (faq.id === "codeError") {
-        // Code error in the exam (user 4 Dec ~07:09, Telegram link
-        // ~07:15): his exact words + https://telegram.me/Abraam55 —
-        // the reply text carries the link, nothing else is added.
-        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: faq.answer });
-        return;
-      }
-      if (faq.id === "getcode") {
-        await beginGetCodeFlow(env, message.chat.id, userId);
-        return;
-      }
-      if (faq.id === "certificate") {
-        await saveUser(env, userId, { ...(user ?? {}), faqCertLevel: true });
-        patchRegisteredCache(userId, { faqCertLevel: true });
-        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: FAQ_CERT_LEVEL_TEXT });
-        return;
-      }
-      // Learning, oral quiz and electronic exam share ONE entry: the
-      // level choice by number, then that level's lesson menu
-      // (faqLearnLevel + FAQ_LEARN_LEVEL_TEXT + openReplyMenu).
-      if (faq.id === "learning" || faq.id === "oralQuiz" || faq.id === "electronicExam") {
-        await saveUser(env, userId, { ...(user ?? {}), faqLearnLevel: true });
-        patchRegisteredCache(userId, { faqLearnLevel: true });
-        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: FAQ_LEARN_LEVEL_TEXT });
-        return;
-      }
-      if (faq.id === "name") {
-        // A name in the message → the Coptic name itself, at once.
-        if (faq.name) {
-          const reply = copticNameReply(faq.name);
-          if (reply) {
-            await telegram(env, "sendMessage", { chat_id: message.chat.id, text: reply });
-            return;
-          }
-        }
-        // No name in the message («عايز اسمي») → the registered name.
-        if (user?.name) {
-          const reply = copticNameReply(user.name);
-          if (reply) {
-            await telegram(env, "sendMessage", { chat_id: message.chat.id, text: reply });
-            return;
-          }
-        }
-        // No name anywhere → ask for the name directly (a prompt, not a
-        // pointer — the existing copticNameAwaiting flow).
-        await saveUser(env, userId, { ...(user ?? {}), copticNameAwaiting: true });
-        patchRegisteredCache(userId, { copticNameAwaiting: true });
-        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✍️ اكتب اسمك بالعربي أو بالإنجليزي:" });
-        return;
-      }
-      if (faq.id === "botinfo") {
-        // Main menu (user 4 Dec ~06:30): the /start menu itself — the
-        // welcome (photo + main reply keyboard) and the commands list.
-        await sendWelcome(env, message.chat.id, user?.name ?? displayName(message.from));
-        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: await buildCommandsHelpText(env, userId), parse_mode: "HTML", disable_web_page_preview: true });
-        return;
-      }
-      if (faq.id === "download") {
-        // Download intent wants the LINKS LIST, not the announcement
-        // (user correction 4 Dec ~07:23).
-        await sendLinksList(env, message.chat.id);
-        return;
-      }
-      if (faq.id === "keyboard") {
-        await openCopticKeyboard(env, message.chat.id, message.message_id);
-        return;
-      }
+      await dispatchFaqIntent(env, message, userId, user, faq, ctx);
+      return;
     }
     // Emoji-only reply (4 Dec 2026, user order, Telegram only): a message
     // consisting ONLY of emoji(s) gets the Coptic word for that emoji as the

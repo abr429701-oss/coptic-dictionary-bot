@@ -333,7 +333,32 @@ const extractMeaningWord = (tokens) => {
     tokens.includes("يعني") && (tokens.includes("كلمه") || tokens.includes("اعرف"));
   if (hasMeaning || hasKnowWord || hasYaniWord) {
     const content = tokens.filter((token) => !MEANING_FRAMING.has(token));
-    return content.length === 1 ? content[0] : null;
+    if (content.length !== 1) return null;
+    // Feature-word guard, scoped to the «ايه»-framed question forms
+    // («ايه معنى X» / «يعني ايه [كلمة] X»): a meaning question about
+    // a feature word is an intent ask, not a dictionary question, so
+    // return null and let the intent phrases claim it («ايه معنى
+    // الكود» → get-code). The guard uses hasWord, not a bare Set.has,
+    // so the ال prefix is stripped («الكود» matches «كود»). A bare
+    // «معني X» keeps the established behaviour — search X in the
+    // dictionary even for a feature word (pinned in faq.test.js:
+    // «معني درس/كيبورد/شهاده»); guarding it would turn a working
+    // dictionary search into a failed raw-text search, because no
+    // intent phrase claims «معني X».
+    if (tokens.includes("ايه") && hasWord([content[0]], [...MEANING_FEATURE_WORDS])) return null;
+    return content[0];
+  }
+  // «يعني ايه X» / «X يعني ايه» with no «كلمه»/«اعرف»: the same
+  // question — extract X and search it, unless X is a feature word
+  // (then the intent phrases below claim it) or there is no single
+  // content word at all («يعني ايه» alone → null; «يعني ايه الكود
+  // بتاعي غلط» has 3 content words → null, the code-error path
+  // below is untouched).
+  if (tokens.includes("يعني") && tokens.includes("ايه")) {
+    const content = tokens.filter((token) => !MEANING_FRAMING.has(token));
+    if (content.length !== 1) return null;
+    if (hasWord([content[0]], [...MEANING_FEATURE_WORDS])) return null;
+    return content[0];
   }
   // Latin: «what does X mean», «what is the meaning of X»,
   // «was bedeutet X», «was heißt X auf Koptisch», «que signifie X»,
@@ -400,6 +425,9 @@ const MEANING_FEATURE_WORDS = new Set([
 // ---------------------------------------------------------------------------
 const GETCODE_PHRASES = [
   "رقم كودي", "get code", "الكود الخاص", "رقمي الكودي",
+  // Meaning questions about the code are code asks, not dictionary
+  // questions («يعني ايه الكود» / «ايه معنى الكود» → get-code).
+  "يعني ايه الكود", "ايه معني الكود",
   // English
   "how do i get the code", "how to get the code", "how can i get the code",
   "where is my code", "where is the code", "where s my code",
@@ -453,6 +481,8 @@ const GETCODE_CONTEXT = [
 
 const LEARNING_PHRASES = [
   "قواعد نطق", "نطق حرف", "نطق الحروف", "نطق الحرف",
+  // Meaning question about learning is a learning ask («يعني ايه تعلم»).
+  "يعني ايه تعلم",
   "تعليم القراءه", "تعلم القراءه", "اتعلم القراءه",
   "تعلم اللغه", "اتعلم اللغه", "تعليم اللغه",
   "اتعلم قبطي", "تعلم قبطي", "تعليم قبطي",
@@ -613,6 +643,14 @@ const isFinalExam = (tokens) =>
 
 const BOTINFO_PHRASES = [
   "بوت ولا شخص", "بوت ولا انسان", "تساعدني في ايه", "تقدر تساعدني",
+  // «اشرح البوت» asks (9 Dec 2026): «اشرح البوت دا/ده»، «اشرحلي
+  // البوت»، «شرح البوت»، «عايز شرح [لل]بوت»، «explain this/the bot»,
+  // «what is this bot», «يعني ايه البوت» → the main menu.
+  "اشرح البوت", "اشرح البوت دا", "اشرح البوت ده", "اشرحلي البوت",
+  "اشرح لي البوت", "شرح البوت", "عايز شرح البوت", "اشرحلي البوت ده",
+  "البوت ده ايه", "ايه البوت ده", "عايز شرح للبوت",
+  "explain this bot", "explain the bot", "what is this bot",
+  "يعني ايه البوت",
   "تساعدني بايه", "وظائف البوت", "وظايف البوت", "مهام البوت",
   "البوت بيعمل ايه", "انت بتعمل ايه", "بتعمل ايه", "تعمل ايه", "وظيفتك ايه", "اسمك ايه",
   "ايه اسمك", "انت اسمك ايه", "انت مين", "مين انت", "تعرف تعمل ايه",
@@ -661,6 +699,10 @@ const BOTINFO_CONTEXT = [
   "وظائف", "وظايف", "تقدر", "تساعد", "ساعد", "ممكن", "انت",
   "امكانيات", "مميزات", "خدمات", "بيعمل",
   "استخدم", "استخدام", "استعمل",
+  // Explain words, so word-order variants («اشرحلي البوت بالتفصيل»)
+  // reach bot-info through word+context too. «اشرحلي كلمة سلام» has
+  // no بوت/bot token, so it still must not match bot-info.
+  "اشرح", "اشرحلي", "شرح", "explain",
   "you", "your", "are", "what", "who", "name", "do", "does", "help",
   "can", "could", "human", "person", "people",
   "mensch", "bist", "du", "heisst", "heissen", "namen",
@@ -704,6 +746,8 @@ const DOWNLOAD_CONTEXT = ["منين", "فين", "ازاي", "لينك", "راب�
 
 const CERTIFICATE_PHRASES = [
   "اخد الشهاده", "اخذ الشهاده", "اطلع الشهاده", "ازاي اخد الشهاده",
+  // Meaning question about the certificate is a certificate ask.
+  "يعني ايه الشهاده",
   "عايز الشهاده", "استلم الشهاده", "الشهاده بتطلع", "اطلع شهاده", "اخد شهاده",
   "الشهاده لسه مطلعتش",
   // English

@@ -370,11 +370,12 @@ test("no-match: commands and reply-keyboard button taps pass through unchanged",
 test("no-match: dictionary questions about a word stay dictionary lookups", () => {
   // «معني X» now extracts X and searches it (meaningWord, no pointer
   // answer) — the lookup still goes to the dictionary, never to an FAQ
-  // pointer. «يعني» questions have no «معني» framing and stay null.
+  // pointer. «يعني ايه تعلم» is the exception since 9 Dec 2026: a
+  // meaning question about a FEATURE word is an intent ask, so it
+  // enters learning (asserted in the «يعني ايه X» test above).
   assert.deepEqual(matchFaq("معني درس"), { id: "meaningWord", word: "درس" });
   assert.deepEqual(matchFaq("معني كيبورد"), { id: "meaningWord", word: "كيبورد" });
   assert.deepEqual(matchFaq("معني شهاده"), { id: "meaningWord", word: "شهاده" });
-  assert.equal(matchFaq("يعني ايه تعلم"), null);
   assert.equal(matchFaq("ايه نطق كلمه ⲁⲃⲃⲁ"), null);
   assert.equal(matchFaq("يعني ايه بوت"), null);
   assert.equal(matchFaq("البوت مش شغال"), null);
@@ -399,6 +400,40 @@ test("meaning extraction fires only on the framing pattern, with exactly one wor
   assert.equal(idOf("عايز اعرف معنى الرقم الكودي"), "getcode");
   // «اعرف» without «كلمه» is not the framing: get-code still wins.
   assert.equal(idOf("عايز اعرف الكود"), "getcode");
+});
+
+test("explain-the-bot and «يعني ايه X» meaning extraction (9 Dec 2026)", () => {
+  // Fix 1 — «اشرح البوت» asks → the main menu (botinfo).
+  for (const text of [
+    "اشرح البوت دا", "اشرح البوت ده", "اشرح البوت", "اشرحلي البوت",
+    "اشرح لي البوت", "شرح البوت", "عايز شرح البوت", "اشرحلي البوت ده",
+    "البوت ده ايه", "ايه البوت ده", "عايز شرح للبوت",
+    "explain this bot", "explain the bot", "what is this bot",
+  ]) assert.equal(idOf(text), "botinfo", text);
+  // Fix 2 — «يعني ايه X» / «X يعني ايه» extract X and search it.
+  assert.deepEqual(matchFaq("يعني ايه مريم"), { id: "meaningWord", word: "مريم" });
+  assert.deepEqual(matchFaq("مريم يعني ايه"), { id: "meaningWord", word: "مريم" });
+  assert.deepEqual(matchFaq("يعني ايه سلام"), { id: "meaningWord", word: "سلام" });
+  // …unless X is a feature word: the intent wins, not the dictionary.
+  assert.equal(idOf("يعني ايه الكود"), "getcode");
+  assert.equal(idOf("يعني ايه تعلم"), "learning");
+  assert.equal(idOf("يعني ايه الشهاده"), "certificate");
+  assert.equal(idOf("يعني ايه البوت"), "botinfo");
+  assert.equal(idOf("ايه معنى الكود"), "getcode");
+  // Negatives: no content word → null; «ترجم» is a feature word, not
+  // a meaning word; «اشرحلي كلمة سلام» has no بوت token → not botinfo.
+  assert.equal(matchFaq("يعني ايه"), null);
+  assert.notEqual(idOf("يعني ايه ترجم"), "meaningWord");
+  assert.equal(idOf("يعني ايه ترجم"), null);
+  assert.notEqual(idOf("اشرحلي كلمة سلام"), "botinfo");
+  assert.equal(idOf("اشرحلي كلمة سلام"), null);
+  // «يعني ايه الكود بتاعي غلط» extracts no meaning word (3 content
+  // words → null from the meaning branch). It now answers get-code
+  // via the «يعني ايه الكود» phrase (before: null) — the code-error
+  // path is untouched («الكود بتاعي غلط» alone is still codeError).
+  assert.notEqual(idOf("يعني ايه الكود بتاعي غلط"), "meaningWord");
+  assert.equal(idOf("يعني ايه الكود بتاعي غلط"), "getcode");
+  assert.equal(idOf("الكود بتاعي غلط"), "codeError");
 });
 
 test("excluded: the exam-gating question gets NO answer", () => {
@@ -1042,7 +1077,12 @@ test("worker: a plain dictionary word still searches (control)", async () => {
   assert.match(toUser[0].payload.text, /<b>الكلمة:<\/b> ⲁⲃⲏⲧ/u);
 });
 
-test("worker: the first-time name gate runs BEFORE the FAQ match", async () => {
+test("worker: a question in the name gate is ANSWERED, then the name is re-asked (9 Dec 2026)", async () => {
+  // The old behaviour (question → NAME_RETRY_TEXT, FAQ must not fire)
+  // is gone: a question typed instead of a name must never be
+  // REGISTERED as the name — «ازاي اخد الشهاده؟» is answered with the
+  // certificate level choice, the name prompt is re-sent, and the gate
+  // stays open until a real name arrives.
   const kvEnv = { ...env, USERS: fakeKv() };
   const calls = [];
   fakeTelegramApi(calls);
@@ -1055,9 +1095,100 @@ test("worker: the first-time name gate runs BEFORE the FAQ match", async () => {
     message: { message_id: 2, text: "ازاي اخد الشهاده؟", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 2 },
   }), kvEnv);
   const toUser = sendMessagesTo(calls, chatId);
+  assert.ok(toUser.length >= 2, "the FAQ answer AND the name re-prompt must both be sent");
+  assert.equal(toUser[0].payload.text, FAQ_CERT_LEVEL_TEXT, "the certificate level choice fires in the gate");
+  assert.ok(
+    toUser.some((c) => c.payload.text === "مرحبًا بك! يبدو أنك تستخدم البوت لأول مرة، الرجاء إدخال اسمك بدون رموز للبدء في استخدام القاموس القبطي الناطق."),
+    "the name prompt is re-sent after the FAQ answer",
+  );
+  assert.ok(!toUser.some((c) => c.payload.text === "الرجاء إدخال اسمك صحيحاً بالحروف فقط بدون رموز ولا أرقام."), "no name-retry text for a question");
+  // The gate stays open: a real name still registers (welcome photo +
+  // commands list), proving the question was not registered as a name.
+  calls.length = 0;
+  await worker.fetch(updateRequest({
+    message: { message_id: 3, text: "مينا جرجس", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 3 },
+  }), kvEnv);
+  const photos = calls.filter((c) => c.url.endsWith("/sendPhoto") && String(c.payload?.chat_id) === String(chatId));
+  assert.ok(photos.length >= 1, "the real name registers: the welcome photo is sent");
+  const afterName = sendMessagesTo(calls, chatId);
+  assert.ok(afterName.some((c) => String(c.payload.text ?? "").includes("القاموس القبطي الناطق — الأوامر")), "the commands list follows registration");
+});
+
+test("worker: «يعني ايه مريم» in the name gate searches مريم, never registers it as a name", async () => {
+  const kvEnv = { ...env, USERS: fakeKv() };
+  const calls = [];
+  fakeTelegramApi(calls);
+  const chatId = 9130;
+  await worker.fetch(updateRequest({
+    message: { message_id: 1, text: "/start", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 1 },
+  }), kvEnv);
+  calls.length = 0;
+  await worker.fetch(updateRequest({
+    message: { message_id: 2, text: "يعني ايه مريم", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 2 },
+  }), kvEnv);
+  const toUser = sendMessagesTo(calls, chatId);
+  assert.ok(toUser.length >= 2, "the word search AND the name re-prompt must both be sent");
+  assert.notEqual(toUser[0].payload.text, "مرحبًا بك! يبدو أنك تستخدم البوت لأول مرة، الرجاء إدخال اسمك بدون رموز للبدء في استخدام القاموس القبطي الناطق.", "the first reply is the search, not the name prompt");
+  assert.ok(
+    toUser.some((c) => c.payload.text === "مرحبًا بك! يبدو أنك تستخدم البوت لأول مرة، الرجاء إدخال اسمك بدون رموز للبدء في استخدام القاموس القبطي الناطق."),
+    "the name prompt is re-sent after the search",
+  );
+  assert.ok(!toUser.some((c) => c.payload.text === "الرجاء إدخال اسمك صحيحاً بالحروف فقط بدون رموز ولا أرقام."), "no name-retry text for a meaning question");
+  const photos = calls.filter((c) => c.url.endsWith("/sendPhoto") && String(c.payload?.chat_id) === String(chatId));
+  assert.equal(photos.length, 0, "no welcome photo: the question was not registered as a name");
+  // The gate stays open: a real name still registers.
+  calls.length = 0;
+  await worker.fetch(updateRequest({
+    message: { message_id: 3, text: "مينا جرجس", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 3 },
+  }), kvEnv);
+  const photosAfter = calls.filter((c) => c.url.endsWith("/sendPhoto") && String(c.payload?.chat_id) === String(chatId));
+  assert.ok(photosAfter.length >= 1, "the real name registers after the question");
+});
+
+test("worker: «اشرح البوت دا» in the name gate shows the main menu, then re-asks for the name", async () => {
+  const kvEnv = { ...env, USERS: fakeKv() };
+  const calls = [];
+  fakeTelegramApi(calls);
+  const chatId = 9131;
+  await worker.fetch(updateRequest({
+    message: { message_id: 1, text: "/start", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 1 },
+  }), kvEnv);
+  calls.length = 0;
+  await worker.fetch(updateRequest({
+    message: { message_id: 2, text: "اشرح البوت دا", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 2 },
+  }), kvEnv);
+  const photos = calls.filter((c) => c.url.endsWith("/sendPhoto") && String(c.payload?.chat_id) === String(chatId));
+  assert.ok(photos.length >= 1, "the bot-info answer starts with the welcome photo");
+  const toUser = sendMessagesTo(calls, chatId);
+  assert.ok(toUser.some((c) => String(c.payload.text ?? "").includes("القاموس القبطي الناطق — الأوامر")), "the commands list is shown");
+  assert.ok(
+    toUser.some((c) => c.payload.text === "مرحبًا بك! يبدو أنك تستخدم البوت لأول مرة، الرجاء إدخال اسمك بدون رموز للبدء في استخدام القاموس القبطي الناطق."),
+    "the name prompt is re-sent after the menu",
+  );
+  // The gate stays open: a real name still registers.
+  calls.length = 0;
+  await worker.fetch(updateRequest({
+    message: { message_id: 3, text: "مينا جرجس", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 3 },
+  }), kvEnv);
+  const photosAfter = calls.filter((c) => c.url.endsWith("/sendPhoto") && String(c.payload?.chat_id) === String(chatId));
+  assert.ok(photosAfter.length >= 1, "the real name registers after the bot-info answer");
+});
+
+test("worker: a non-question in the name gate still gets the name retry (null path)", async () => {
+  const kvEnv = { ...env, USERS: fakeKv() };
+  const calls = [];
+  fakeTelegramApi(calls);
+  const chatId = 9132;
+  await worker.fetch(updateRequest({
+    message: { message_id: 1, text: "/start", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 1 },
+  }), kvEnv);
+  calls.length = 0;
+  await worker.fetch(updateRequest({
+    message: { message_id: 2, text: "مينا123", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 2 },
+  }), kvEnv);
+  const toUser = sendMessagesTo(calls, chatId);
   assert.ok(toUser.length >= 1);
   assert.equal(toUser[0].payload.text, "الرجاء إدخال اسمك صحيحاً بالحروف فقط بدون رموز ولا أرقام.");
-  assert.ok(!toUser.some((c) => c.payload.text === FAQ_CERT_LEVEL_TEXT), "the FAQ answer must not fire while the name gate is open");
 });
 
 test("worker: an open /copticname session beats the FAQ match", async () => {

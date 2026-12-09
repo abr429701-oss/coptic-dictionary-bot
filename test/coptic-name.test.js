@@ -72,9 +72,13 @@ const sent = (calls) => calls.filter((c) => c.url.endsWith("/sendMessage")).map(
 const texts = (calls) => sent(calls).join("\n");
 
 // A registered user (name gate passed) so commands reach the feature dispatch.
+// The name must be a realistic name with no FAQ trigger word: since the
+// gate answers FAQ intents first (9 Dec 2026), the old placeholder
+// «اسم الاختبار» would be read as an electronic-exam question («اختبار»
+// is an exam word) and the user would never register.
 async function registeredUser(kvEnv, userId) {
   await say(kvEnv, userId, "/start");
-  await say(kvEnv, userId, "اسم الاختبار");
+  await say(kvEnv, userId, "مينا جرجس");
 }
 
 // ---------------------------------------------------------------------------
@@ -312,6 +316,6 @@ test("coptic-name: /copticname is listed in the commands list after registration
   const kvEnv = { ...env, USERS: fakeKv() };
   const userId = 424246;
   await say(kvEnv, userId, "/start");
-  const done = await say(kvEnv, userId, "اسم الاختبار");
+  const done = await say(kvEnv, userId, "مينا جرجس");
   assert.ok(sent(done).some((t) => t.includes("/copticname — اكتب اسمك بالحروف القبطية")));
 });
