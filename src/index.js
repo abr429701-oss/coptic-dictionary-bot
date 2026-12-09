@@ -300,12 +300,9 @@ async function handleNewFeaturesCallback(env, callback) {
   const userId = String(callback.from?.id ?? chatId ?? "");
   const answer = (extra = {}) => telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, ...extra });
   if (action === "q2") return handleQuizV2Answer(env, callback);
-  if (action === "share") {
-    const record = recordById(Number(parts[2]));
-    if (!record) { await answer({ text: "الكلمة غير موجودة.", show_alert: true }); return; }
-    await telegram(env, "sendMessage", { chat_id: chatId, text: shareTextForRecord(env, record, parts[3] || "ar"), parse_mode: "HTML" });
-    return;
-  }
+  // Share-word display was removed 2026-12-09 (user order): old share
+  // buttons in old messages just dismiss silently; nothing is sent.
+  if (action === "share") { await answer({}); return; }
   if (action === "menu") return sendRootMenus(env, chatId, userId);
   if (action === "quiz") return beginQuizV2(env, chatId, parts[2] || "meaning");
   if (action === "dailyquiz") return beginQuizV2(env, chatId, dailyQuizType());
@@ -1384,24 +1381,6 @@ async function handleMenuButton(env, callback) {
   }
 }
 // v2 quiz state reuses the existing quizState map shape: {correct, options, at, type}
-// Share button appended as an extra row to a result's existing "more" markup
-// (moreMeaning shape: {reply_markup:{inline_keyboard}}), so the existing
-// send/edit paths carry it unchanged and the "next meaning" button stays first.
-// The button and the shared text follow the language the user searched in;
-// anything but ar/en/fr/de falls back to Arabic (see shareLanguage).
-function withShareButton(env, record, more, language = "ar") {
-  if (!record?.id) return more;
-  const lang = shareLanguage(language);
-  const link = deepLink(env, record.id, lang);
-  const btn = link
-    ? { text: shareButtonText(lang), url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(sharePlainTextForRecord(env, record, lang))}` }
-    : { text: shareButtonText(lang), callback_data: `nf|share|${record.id}|${lang}` };
-  // moreMeaning returns {reply_markup:{inline_keyboard}} — append the share row
-  // AFTER the existing rows (blank terminal button / "next meaning"), never replace them.
-  const rows = [...((more?.reply_markup?.inline_keyboard) ?? [])];
-  rows.push([btn]);
-  return { ...(more ?? {}), reply_markup: { inline_keyboard: rows } };
-}
 async function userFavorites(env, userId) { const user = await getUser(env, String(userId)); return Array.isArray(user?.favs) ? user.favs.slice(0, 50) : []; }
 async function addFavorite(env, userId, entry) {
   const user = await getUser(env, String(userId)) ?? {};
@@ -2092,7 +2071,7 @@ import { transliterateNameToCoptic, copticNameReply } from "./coptic-name.js";
 import { matchFaq, normalizeFaqText, FAQ_CERT_LEVEL_TEXT, FAQ_LEARN_LEVEL_TEXT } from "./faq.js";
 import { parseEmojiOnly, resolveEmojiWord, emojiFallbackReply } from "./emoji-reply.js";
 import { formatTranslation, setReverseTarget } from "./translate.js";
-import { deepLink, shareTextForRecord, shareButtonText, sharePlainTextForRecord, shareLanguage, translationInLanguage, pickQuizV2Question, dailyQuizType, suggestSimilar, helpText, retentionText, opsText, recordById, levenshtein } from "./new-features.js";
+import { translationInLanguage, pickQuizV2Question, dailyQuizType, suggestSimilar, helpText, retentionText, opsText, levenshtein } from "./new-features.js";
 import { lookupCertificate, parseCertCsv } from "./certificates.js";
 import { extractCodePattern } from "./exam-pattern.js";
 import { getCodeFromMacro, buildGetCodeReply, buildGetCodeWhatsAppUrl, normalizeGetCodePhone, getCodePhoneValid, resolveGetCodeRegistryKey, getCodeRegistryKey, GET_CODE_SHEET_ID, GET_CODE_EXAMPLE_PHOTO_URL, GET_CODE_SCREENSHOT_REJECT_TEXT, verifyScreenshotOcr } from "./getcode.js";
@@ -3694,7 +3673,7 @@ async function prepareSearch(env, chatId, query, page = 0, messageId = undefined
     const resultLanguage = singleResultLanguage;
     const voiceRecord = singleVoiceRecord;
     const voice = singleVoice;
-    const more = withShareButton(env, record, moreMeaning(options, matchIndex, 1, undefined, true, uiLanguage(normalizedQuery), reactMessageId), singleResultLanguage);
+    const more = moreMeaning(options, matchIndex, 1, undefined, true, uiLanguage(normalizedQuery), reactMessageId);
     const text = widenResultText(`${formatRecord(record, selected.part, normalizedQuery)}${more.notice ?? ""}`).slice(0, MAX_MESSAGE_LENGTH);
     // One message: the voice carries the result as its caption, so the text and the audio can never
     // arrive separately. Long results (over the 1024-character caption cap) still fall back to a
@@ -3792,7 +3771,7 @@ async function sendOption(env, chatId, options, baseIndex, step, fallback = unde
   const voiceRecord = voiceRecordForSearch(record, searchKey);
   const isGreekSearch = scriptKind(normalize(searchKey)) === "el";
   const voice = prepareWordVoice(env, voiceRecord, null, { skipRecorded: isGreekSearch, voiceRepeats: await voiceRepeatCount(env, chatId) });
-  const more = withShareButton(env, record, moreMeaning(options, baseIndex, step + 1, callbackFor ?? (searchKey ? chainCallback(searchKey) : undefined), true, uiLanguage(searchKey), reactMessageId), resultLanguage);
+  const more = moreMeaning(options, baseIndex, step + 1, callbackFor ?? (searchKey ? chainCallback(searchKey) : undefined), true, uiLanguage(searchKey), reactMessageId);
   const text = widenResultText(`${formatRecord(record, selected.part, searchKey)}${more.notice ?? ""}`).slice(0, MAX_MESSAGE_LENGTH);
   const wantVoice = sendVoice && await featureEnabled(env, "audio") && await voiceAutoOn(env, chatId);
   const captionMode = voiceCaptionMode(env); // on in production: voice+text travel as one message
@@ -9700,10 +9679,11 @@ async function handleUpdate(update, env, ctx) {
     if (user?.certAwaiting || user?.faqCertLevel || user?.faqLearnLevel || user?.getcodeStep || user?.getcodeScreenshotAwaiting || user?.copticNameAwaiting || user?.translateAwaiting || user?.oralQuiz || user?.oralQuizBuild || user?.oralQuizEdit) await saveUser(env, userId, { ...user, certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, copticNameAwaiting: undefined, translateAwaiting: undefined, oralQuiz: undefined, oralQuizBuild: undefined, oralQuizEdit: undefined });
     // Referral link tracking: /start <campaign> remembers the source for new users.
     const startParam = text.startsWith("/start ") ? text.slice(7).trim() : "";
-    // v2: deep link /start word_<id> opens that word directly (shared from a result).
+    // v2: deep link /start word_<id> opens that word directly (old shared
+    // links still work — only the share button/display was removed 2026-12-09).
     // word_<id>_<lang> opens it as if searched in that language: the first
     // translation in that language is the synthetic search key, so the card
-    // (labels, word, share button) renders in that language; no translation
+    // (labels, word) renders in that language; no translation
     // means the Arabic card, as before.
     const wordLink = /^word_(\d+)(?:_(en|fr|de))?$/u.exec(startParam);
     if (wordLink) {

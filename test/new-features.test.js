@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker, { UserStore } from "../src/index.js";
 import records from "../data/dictionary.json" with { type: "json" };
-import { deepLink, shareTextForRecord, sharePlainTextForRecord, shareButtonText, shareKeyboardForRecord, meaningInLanguage, translationInLanguage, wordStartParam, suggestSimilar, levenshtein } from "../src/new-features.js";
+import { suggestSimilar, levenshtein } from "../src/new-features.js";
 const token = "test-token";
 const secret = "test-secret-should-be-long-enough";
 const testRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -102,11 +102,11 @@ test("v2: /start word_<id> opens the shared word", async () => {
   assert.ok(msg, "word 29456 (ⲟⲩⲱ̀) was sent");
 });
 
-test("v2: search result carries a share button after the next-meaning row", async () => {
+test("v2: search result carries NO share button (share-word display removed 2026-12-09)", async () => {
   const kvEnv = { ...env, USERS: fakeKv() };
   kvEnv.USERS.store.set("user:32", { name: "مينا", registeredAt: nowIso(), firstSeen: nowIso(), lastSeen: nowIso() });
-  // ⲁⲅⲁⲡⲏⲧⲟⲥ resolves to a card with a next-meaning (x|) row and a share
-  // button in the current data. (ⲟⲩⲱ̀ used to; the 2026-11-22 data change
+  // ⲁⲅⲁⲡⲏⲧⲟⲥ resolves to a card with a next-meaning (x|) row and, before
+  // the removal, a share button. (ⲟⲩⲱ̀ used to; the 2026-11-22 data change
   // — 388 words removed — made it resolve to a different word instead.)
   const calls = await say(kvEnv, 32, "ⲁⲅⲁⲡⲏⲧⲟⲥ");
   // Find the word CARD itself, not any earlier message that happens to
@@ -115,73 +115,29 @@ test("v2: search result carries a share button after the next-meaning row", asyn
   const msg = sent(calls).find((p) => p.text?.startsWith("<b>الكلمة:</b>") && p.text?.includes("ⲁⲅⲁⲡⲏⲧⲟⲥ"));
   assert.ok(msg, "result message was sent");
   const rows = msg.reply_markup?.inline_keyboard ?? [];
-  assert.ok(rows.some((r) => r.some((b) => String(b.text ?? "").includes("مشاركة"))), "share button present");
+  assert.ok(rows.length > 0, "next-meaning row is still there");
+  assert.ok(!rows.flat().some((b) => /مشاركة|Share|Partager|teilen/u.test(String(b.text ?? ""))), "no share button in any language");
 });
 
-// Sharing follows the search language: button, text and meaning in en/fr/de,
-// Arabic otherwise; a missing translation falls back to the Arabic meaning.
-const SHARE_RECORD = { id: 5, coptic: "ⲁⲟⲩⲱⲛ", meaning: "فَتَحَ، انفتَحَ", english: "open, open up", translation_fr: "ouvrir, s’ouvrir", translation_de: "öffnen, sich öffnen" };
-const SHARE_ENV = { BOT_USERNAME: "Coptic_Dictionary_bot" };
-
-test("v2: sharing shows the meaning in the searched language, not Arabic only", () => {
-  assert.equal(meaningInLanguage(SHARE_RECORD, "en"), "open");
-  assert.equal(meaningInLanguage(SHARE_RECORD, "fr"), "ouvrir");
-  assert.equal(meaningInLanguage(SHARE_RECORD, "de"), "öffnen");
-  assert.equal(meaningInLanguage(SHARE_RECORD, "ar"), "فَتَحَ");
-  assert.equal(meaningInLanguage(SHARE_RECORD, "cop"), "فَتَحَ");
-  assert.equal(meaningInLanguage({ ...SHARE_RECORD, translation_de: "" }, "de"), "فَتَحَ");
-  assert.equal(shareButtonText("en"), "🔗 Share word");
-  assert.equal(shareButtonText("fr"), "🔗 Partager le mot");
-  assert.equal(shareButtonText("de"), "🔗 Wort teilen");
-  assert.equal(shareButtonText("ar"), "🔗 مشاركة الكلمة");
-  assert.equal(shareButtonText("cop"), "🔗 مشاركة الكلمة");
-  const en = shareTextForRecord(SHARE_ENV, SHARE_RECORD, "en");
-  assert.match(en, /open/u);
-  assert.match(en, /Share the word:/u);
-  assert.doesNotMatch(en, /فَتَحَ/u);
-  const fr = shareTextForRecord(SHARE_ENV, SHARE_RECORD, "fr");
-  assert.match(fr, /ouvrir/u);
-  assert.match(fr, /Partager le mot :/u);
-  const de = shareTextForRecord(SHARE_ENV, SHARE_RECORD, "de");
-  assert.match(de, /öffnen/u);
-  assert.match(de, /Wort teilen:/u);
-  const ar = shareTextForRecord(SHARE_ENV, SHARE_RECORD, "ar");
-  assert.match(ar, /فَتَحَ/u);
-  assert.match(ar, /شارك الكلمة:/u);
-  const plain = sharePlainTextForRecord(SHARE_ENV, SHARE_RECORD, "en");
-  assert.match(plain, /open/u);
-  assert.doesNotMatch(plain, /</u);
-  const kb = shareKeyboardForRecord(SHARE_ENV, SHARE_RECORD, "fr");
-  assert.equal(kb.inline_keyboard[0][0].text, "🔗 Partager le mot");
-  assert.match(decodeURIComponent(kb.inline_keyboard[0][0].url), /ouvrir/u);
-});
-
-test("v2: search in English/French/German shows the share button in that language", async () => {
-  const cases = [
-    ["open", "🔗 Share word"],
-    ["ouvrir", "🔗 Partager le mot"],
-    ["öffnen", "🔗 Wort teilen"],
-  ];
+test("v2: search in English/French/German shows NO share button in any language", async () => {
+  const cases = ["open", "ouvrir", "öffnen"];
   let userId = 40;
-  for (const [query, label] of cases) {
+  for (const query of cases) {
     const kvEnv = { ...env, USERS: fakeKv() };
     kvEnv.USERS.store.set(`user:${userId}`, { name: "مينا", registeredAt: nowIso(), firstSeen: nowIso(), lastSeen: nowIso() });
     const calls = await say(kvEnv, userId, query);
     const buttons = sent(calls).flatMap((p) => p.reply_markup?.inline_keyboard ?? []).flat();
-    assert.ok(buttons.some((b) => b.text === label), `"${query}" must show the ${label} button`);
-    assert.ok(!buttons.some((b) => b.text === "🔗 مشاركة الكلمة"), `"${query}" must not show the Arabic share button`);
+    assert.ok(!buttons.some((b) => /مشاركة|Share|Partager|teilen/u.test(String(b.text ?? ""))), `"${query}" must show no share button`);
     userId += 1;
   }
 });
 
-test("v2: nf|share sends the word in the callback language, old form stays Arabic", async () => {
+test("v2: old nf|share tap is answered silently and sends no message", async () => {
   const kvEnv = { ...env, USERS: fakeKv() };
   kvEnv.USERS.store.set("user:44", { name: "مينا", registeredAt: nowIso(), firstSeen: nowIso(), lastSeen: nowIso() });
-  let cb = await sendCallback(kvEnv, 44, "nf|share|5|en");
-  assert.match(sent(cb)[0].text, /open/u);
-  assert.match(sent(cb)[0].text, /Share the word:/u);
-  cb = await sendCallback(kvEnv, 44, "nf|share|5");
-  assert.match(sent(cb)[0].text, /فَتَحَ/u);
+  const cb = await sendCallback(kvEnv, 44, "nf|share|5|en");
+  assert.equal(sent(cb).length, 0, "old share button sends nothing");
+  assert.ok(cb.some((c) => c.url.endsWith("/answerCallbackQuery")), "tap is answered so the spinner dismisses");
 });
 
 test("levenshtein (banded) matches a naive full DP on random strings", () => {
@@ -245,22 +201,18 @@ test("v2: did-you-mean header and suggestions follow the typo language", async (
   }
 });
 
-// A shared link opens the word in the language it was shared in:
-// word_<id>_<lang> renders the card (labels, word, share button) in that
-// language; plain word_<id> still opens the Arabic card.
+// A shared link still opens the word in the language it was shared in:
+// word_<id>_<lang> renders the card (labels, word) in that language;
+// plain word_<id> still opens the Arabic card. The share button itself
+// was removed 2026-12-09 — the receiver stays, the display is gone.
 test("v2: deep link carries the language; /start word_<id>_<lang> opens that card", async () => {
-  assert.equal(wordStartParam(SHARE_RECORD, "fr"), "word_5_fr");
-  assert.equal(wordStartParam(SHARE_RECORD, "ar"), "word_5");
-  assert.equal(wordStartParam({ ...SHARE_RECORD, translation_de: "" }, "de"), "word_5");
-  assert.match(deepLink(SHARE_ENV, 5, "fr"), /word_5_fr/u);
-  assert.match(deepLink(SHARE_ENV, 5, "ar"), /word_5$/u);
   const cases = [
-    ["word_5_en", /Word:/u, "open", "🔗 Share word"],
-    ["word_5_fr", /Mot:/u, "ouvrir", "🔗 Partager le mot"],
-    ["word_5_de", /Wort:/u, "öffnen", "🔗 Wort teilen"],
+    ["word_5_en", /Word:/u, "open"],
+    ["word_5_fr", /Mot:/u, "ouvrir"],
+    ["word_5_de", /Wort:/u, "öffnen"],
   ];
   let userId = 48;
-  for (const [param, labelRe, word, shareLabel] of cases) {
+  for (const [param, labelRe, word] of cases) {
     const kvEnv = { ...env, USERS: fakeKv() };
     kvEnv.USERS.store.set(`user:${userId}`, { name: "مينا", registeredAt: nowIso(), firstSeen: nowIso(), lastSeen: nowIso() });
     const calls = await say(kvEnv, userId, `/start ${param}`);
@@ -268,7 +220,7 @@ test("v2: deep link carries the language; /start word_<id>_<lang> opens that car
     assert.ok(msg, `"${param}" must open the card in that language`);
     assert.match(msg.text, new RegExp(word, "u"));
     const buttons = (msg.reply_markup?.inline_keyboard ?? []).flat();
-    assert.ok(buttons.some((b) => b.text === shareLabel), "share button in that language");
+    assert.ok(!buttons.some((b) => /مشاركة|Share|Partager|teilen/u.test(String(b.text ?? ""))), "no share button on the deep-linked card");
     userId += 1;
   }
 });

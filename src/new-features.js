@@ -70,36 +70,10 @@ function distinctOptions(correctLabel, pickLabel, maxTries = 60) {
 }
 
 // ---------------------------------------------------------------------------
-// 1) Word sharing: /start word_<id> deep link
+// 1) Word deep link: /start word_<id> (receiver kept — old shared links
+// still open the word; the share BUTTON and share text were removed
+// 2026-12-09 by user order, so no share link or share part appears).
 // ---------------------------------------------------------------------------
-// Sharing follows the language the user searched in (ar/en/fr/de): the
-// button label, the shared text and the meaning shown are all in that
-// language; anything else (Coptic/Greek/unknown) falls back to Arabic.
-export const SHARE_LANGUAGES = ["ar", "en", "fr", "de"];
-export function shareLanguage(language) {
-  return SHARE_LANGUAGES.includes(language) ? language : "ar";
-}
-const SHARE_BUTTON_TEXT = {
-  ar: "🔗 مشاركة الكلمة",
-  en: "🔗 Share word",
-  fr: "🔗 Partager le mot",
-  de: "🔗 Wort teilen",
-};
-export function shareButtonText(language) {
-  return SHARE_BUTTON_TEXT[shareLanguage(language)];
-}
-const SHARE_LINE = {
-  ar: "🔗 شارك الكلمة:",
-  en: "🔗 Share the word:",
-  fr: "🔗 Partager le mot :",
-  de: "🔗 Wort teilen:",
-};
-const SHARE_SETUP_NOTE = {
-  ar: "فعّل BOT_USERNAME في إعدادات البوت ليظهر رابط t.me",
-  en: "set BOT_USERNAME in the bot settings to show a t.me link",
-  fr: "définissez BOT_USERNAME dans les paramètres du bot pour afficher un lien t.me",
-  de: "legen Sie BOT_USERNAME in den Bot-Einstellungen fest, um einen t.me-Link anzuzeigen",
-};
 // First meaning of the record in the given language (Arabic field `meaning`,
 // English `english`, French `translation_fr`, German `translation_de`);
 // falls back to the Arabic meaning when that language has none.
@@ -107,45 +81,9 @@ const MEANING_FIELDS = { en: "english", fr: "translation_fr", de: "translation_d
 // First meaning in the given language, or "" when the record has none
 // (no fallback — callers decide what to do when it is missing).
 export function translationInLanguage(record, language) {
-  const lang = shareLanguage(language);
+  const lang = ["ar", "en", "fr", "de"].includes(language) ? language : "ar";
   const field = MEANING_FIELDS[lang];
   return field ? splitMeaning(record?.[field] ?? "")[0] ?? "" : "";
-}
-export function meaningInLanguage(record, language) {
-  return translationInLanguage(record, language) || firstMeaning(record);
-}
-// /start payload for a shared word: word_<id>_<lang> when the record has a
-// translation in that language, plain word_<id> otherwise (Arabic opener).
-export function wordStartParam(record, language = "ar") {
-  const lang = shareLanguage(language);
-  const suffix = lang !== "ar" && translationInLanguage(record, lang) ? `_${lang}` : "";
-  return `word_${record?.id}${suffix}`;
-}
-export function deepLink(env, id, language = "ar") {
-  const username = String(env?.BOT_USERNAME ?? "").replace(/^@/u, "").trim();
-  if (!username || id == null) return null;
-  return `https://t.me/${username}?start=${wordStartParam(recordById(id), language)}`;
-}
-export function shareTextForRecord(env, record, language = "ar") {
-  if (!record) return "";
-  const lang = shareLanguage(language);
-  const link = deepLink(env, record.id);
-  const line = `📖 <b>${escapeHtml(String(record.coptic ?? "").slice(0, 60))}</b> — ${escapeHtml(meaningInLanguage(record, lang).slice(0, 80))}`;
-  if (link) return `${line}\n\n${SHARE_LINE[lang]} ${link}`;
-  // No BOT_USERNAME configured yet: the deep link cannot be built, so share the
-  // in-bot form instead and tell the admin what to set (see report).
-  return `${line}\n\n${SHARE_LINE[lang]} /start ${wordStartParam(record, lang)} (${SHARE_SETUP_NOTE[lang]})`;
-}
-// Plain-text version for t.me/share/url (no HTML — the share text is sent as-is).
-export function sharePlainTextForRecord(env, record, language = "ar") {
-  if (!record) return "";
-  const lang = shareLanguage(language);
-  return `📖 ${String(record.coptic ?? "").slice(0, 60)} — ${meaningInLanguage(record, lang).slice(0, 80)}`;
-}
-export function shareKeyboardForRecord(env, record, language = "ar") {
-  const link = deepLink(env, record?.id);
-  if (!link) return null;
-  return { inline_keyboard: [[{ text: shareButtonText(language), url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(sharePlainTextForRecord(env, record, language))}` }]] };
 }
 
 // ---------------------------------------------------------------------------
@@ -320,7 +258,6 @@ export function helpText(lang = "ar") {
       "<b>Saved:</b> /fav — save last word • /myfav — favorites • /mystats — stats • /recent — recent searches",
       "<b>Voice:</b> /voiceon / /voiceoff — auto voice • /voiceonce — play once • /voicethree — play 3 times",
       "<b>Language:</b> /lang ar — العربية • /lang en — English (new-features messages)",
-      "Share a word: open a result and use its Share button.",
     ].join("\n");
   }
   return [
@@ -331,7 +268,6 @@ export function helpText(lang = "ar") {
     "<b>المحفوظ:</b> /fav — حفظ آخر كلمة • /myfav — المفضلة • /mystats — إحصاءاتك • /recent — آخر عمليات البحث",
     "<b>الصوت:</b> /voiceon و /voiceoff — النطق التلقائي • /voiceonce — مرة واحدة • /voicethree — 3 مرات",
     "<b>اللغة:</b> /lang ar — العربية • /lang en — English (لرسائل المميزات الجديدة)",
-    "لمشاركة كلمة: افتح نتيجتها واضغط زر المشاركة.",
   ].join("\n");
 }
 
