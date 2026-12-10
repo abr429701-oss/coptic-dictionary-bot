@@ -25,6 +25,11 @@
 // - keyboard → the Coptic keyboard composer itself
 // - translatePhrase → «الخاصية دي غير متاحة» (already a direct answer)
 // - translateOneWord / meaningWord → the dictionary search for the word
+// - pronounceAny → «نعم، قم بكتابة أي كلمة للبحث» (a pronounce verb +
+//   an "any" marker + the word "word", with NO specific word named —
+//   «انطقلي اي كلمه», «pronounce any word»; any extra content word
+//   blocks it, so «انطقلي اي كلمه سلام» and «ايه نطق كلمه سلام» stay
+//   dictionary searches)
 //
 // RULE (user 4 Dec ~06:02): there is NO pressing — no «اضغط» in ANY
 // user-facing FAQ text, and no «اكتب الأمر» in any FAQ response anymore.
@@ -103,7 +108,9 @@
 // then codeError (before get-code: an error word + a code word beats
 // the plain code ask), getcode, certificate, oralQuiz, electronicExam
 // (oral before electronic: «عايز أمتحن شفوي» is the oral quiz, not the
-// electronic exam; both before learning), learning, botinfo, download,
+// electronic exam; both before learning), pronounceAny (before
+// learning: «انطقلي اي كلمه» is a pronounce ask, not the
+// pronunciation-rules lesson), learning, botinfo, download,
 // keyboard, name, then the typo/missing-space fallback. Certificate
 // precedes learning on purpose: «عايز شهاده المستوي الاول» is a
 // certificate ask that also contains the level phrase «المستوي الاول» —
@@ -122,6 +129,9 @@ export const FAQ_ANSWERS = {
   // appear in this bot (user 4 Dec ~07:12, superseded ~07:15 for the
   // Telegram link itself). No «اضغط», no «اكتب الأمر», no additions.
   codeError: "تواصل مع المسؤول لحل مشكلتك\nhttps://telegram.me/Abraam55",
+  // Pronounce ANY word, no word named (10 Dec 2026): the exact reply —
+  // nothing else, no «اضغط», no pointer.
+  pronounceAny: "نعم، قم بكتابة أي كلمة للبحث",
 };
 
 // Level choice by number (certificate + learning direct entry): the user
@@ -897,6 +907,131 @@ const BARE_COMMAND_NAMES = new Set([
 ]);
 
 // ---------------------------------------------------------------------------
+// Pronounce ANY word (10 Dec 2026, user order): a request to pronounce
+// any word, with NO specific word named («انطقلي اي كلمه»,
+// «pronounce any word») — the bot replies «نعم، قم بكتابة أي كلمة
+// للبحث». Checked BEFORE learning: the pronunciation-rules lesson is
+// a different ask («ازاي انطق حرف الالف» stays learning).
+// Trigger: a pronounce verb + an "any" marker + the word "word", and
+// NOTHING else except allowed framing words. Any extra content word
+// blocks the match — «انطقلي اي كلمه سلام» names سلام, so it stays a
+// dictionary search, and «ايه نطق كلمه سلام» has no «اي» marker at
+// all («ايه» is not «اي»).
+// ---------------------------------------------------------------------------
+// Pronounce verbs. Arabic: the نطق family — strip a leading «ال»
+// (also «بال»/«لل») and an optional «ت/ي/ه» prefix, then test
+// startsWith("نطق") || startsWith("انطق"): «انطق», «انطقلي»,
+// «تنطقلي», «نطق», «ينطق». matchesWord("انطقلي", "انطق") does NOT
+// match, so this helper exists. Latin: pronounce/say (EN), sprich/
+// sag (DE), prononcer/dire (FR).
+const isPronounceVerbToken = (token) => {
+  const t = squeeze(token);
+  const ar = t.replace(/^و/u, "").replace(/^(بال|لل|ال)/u, "").replace(/^[تيه]/u, "");
+  if (ar.startsWith("نطق") || ar.startsWith("انطق")) return true;
+  return (
+    t.startsWith("pronounc") || t === "say" || t === "says" ||
+    t.startsWith("sprich") || t === "sag" || t === "sagst" || t === "sagt" ||
+    t.startsWith("sagen") || t.startsWith("aussprech") ||
+    t.startsWith("prononc") || t === "dis" || t === "dire" || t === "dites"
+  );
+};
+// "Any" markers: «اي» (AR), «any» (EN), «irgendein…» (DE), «importe»
+// (FR, from «n'importe»). The word "word": «كلمه» / «word» / «wort» /
+// «mot». German «irgendein Wort» and French «n'importe quel mot»
+// name no verb — the any+word pair alone is the ask.
+const isPronounceAnyToken = (token) =>
+  token === "اي" || token === "any" || token.startsWith("irgendein") || token === "importe";
+const PRONOUNCE_WORD_TOKENS = new Set(["كلمه", "word", "wort", "mot"]);
+// Framing words allowed around a pronounceAny ask (task list, 10 Dec
+// 2026): قبطي، بالعربي، ممكن، من فضلك، لو سمحت، please, bitte، «لي»،
+// يا، بوت، عايز، ازاي، اي، ايه، coptic, any, a — plus the bare/prefixed
+// twins (عربي/بالقبطي) and the function words a German/French ask
+// needs (quel, aus, n). Anything else is a content word and blocks.
+const PRONOUNCE_ANY_FRAMING = new Set([
+  "قبطي", "بالقبطي", "عربي", "بالعربي", "ممكن", "من", "فضلك", "لو", "سمحت",
+  "please", "bitte", "لي", "يا", "بوت", "عايز", "عاوز", "ازاي", "اي", "ايه",
+  "coptic", "any", "a",
+  "quel", "quelle", "n", "aus", "einen", "einem", "einer", "eines", "eine",
+]);
+function matchPronounceAnyTokens(tokens) {
+  // A token counts if it matches raw OR squeezed («كلممه» → «كلمه»).
+  // The raw form is checked first: squeezing corrupts words with a
+  // legitimate doubled letter («ممكن» → «مكن»).
+  const isAny = (token) => isPronounceAnyToken(token) || isPronounceAnyToken(squeeze(token));
+  const isWord = (token) =>
+    PRONOUNCE_WORD_TOKENS.has(token) || PRONOUNCE_WORD_TOKENS.has(squeeze(token));
+  const isFraming = (token) =>
+    PRONOUNCE_ANY_FRAMING.has(token) || PRONOUNCE_ANY_FRAMING.has(squeeze(token));
+  const isDeAny = (token) => token.startsWith("irgendein") || squeeze(token).startsWith("irgendein");
+  const isDeWord = (token) => token === "wort" || squeeze(token) === "wort";
+  const isFrAny = (token) => token === "importe" || squeeze(token) === "importe";
+  const isFrWord = (token) => token === "mot" || squeeze(token) === "mot";
+  const hasVerb = tokens.some(isPronounceVerbToken);
+  const hasAny = tokens.some(isAny);
+  const hasWord = tokens.some(isWord);
+  // German «irgendein Wort» and French «n'importe quel mot» name no
+  // verb — the any+word pair alone is the ask.
+  const hasDePair = tokens.some(isDeAny) && tokens.some(isDeWord);
+  const hasFrPair = tokens.some(isFrAny) && tokens.some(isFrWord);
+  if (!(hasVerb && hasAny && hasWord) && !hasDePair && !hasFrPair) return false;
+  return tokens.every(
+    (token) =>
+      isPronounceVerbToken(token) || isAny(token) || isWord(token) || isFraming(token),
+  );
+}
+// Spaceless any-word markers («اي» + «كلمه» glued): the typo pass
+// squeezes and removes spaces, so the marker is one substring.
+const PRONOUNCE_ANY_JOINED_MARKERS = [
+  "ايكلمه", "anyword", "irgendeinwort", "importequelmot", "importemot",
+];
+// Pronounce stems for the joined check (longest first — «انطق»
+// contains «نطق», so removing «نطق» first would corrupt «انطقلي»).
+const PRONOUNCE_JOINED_STEMS = [
+  "aussprechen", "pronounce", "prononcer", "prononce", "aussprech", "sprich",
+  "sagen", "dire", "dites", "تنطق", "ينطق", "هنطق", "انطق", "نطق",
+  "say", "sag", "dis",
+];
+// Framing pieces for the joined check, squeezed + spaceless. Single
+// letters («a», «n», «s») are deliberately NOT here: removing them
+// would eat letters out of a real extra word («salam» → «lm»).
+const PRONOUNCE_ANY_JOINED_FRAMING = [
+  "بالعربي", "بالقبطي", "منفضلك", "لوسمحت", "please", "bitte", "coptic",
+  "قبطي", "عربي", "ممكن", "عايز", "عاوز", "ازاي", "بوت", "ايه", "لي", "يا",
+  "quel", "quelle", "aus", "einen", "einem", "einer", "eines", "eine", "و",
+];
+function matchPronounceAnyJoined(joined) {
+  // «joined» is already squeezed, so a piece matches in its squeezed
+  // form («ممكن» arrives as «مكن», «please» as «plese»,
+  // «aussprechen» as «ausprechen»): match and remove both the piece
+  // and its squeezed form.
+  const variants = (pieces) => {
+    const out = [];
+    for (const piece of pieces) {
+      out.push(piece);
+      const sq = squeeze(piece);
+      if (sq !== piece) out.push(sq);
+    }
+    return out;
+  };
+  if (!variants(PRONOUNCE_ANY_JOINED_MARKERS).some((marker) => joined.includes(marker))) return false;
+  if (!variants(PRONOUNCE_JOINED_STEMS).some((stem) => stem.length >= 3 && joined.includes(stem))) return false;
+  // Nothing left over except allowed framing: strip the marker, the
+  // stem and the framing pieces (longest first) and require an empty
+  // remainder — «انطقلي اي كلمه سلام» leaves «سلام» and is rejected,
+  // while «ايه نطق كلمه سلام» never reaches here (no «ايكلمه»).
+  let rest = joined;
+  const removeAll = (pieces) => {
+    for (const piece of [...variants(pieces)].sort((a, b) => b.length - a.length)) {
+      rest = rest.split(piece).join("");
+    }
+  };
+  removeAll(PRONOUNCE_ANY_JOINED_MARKERS);
+  removeAll(PRONOUNCE_JOINED_STEMS);
+  removeAll(PRONOUNCE_ANY_JOINED_FRAMING);
+  return rest === "";
+}
+
+// ---------------------------------------------------------------------------
 // Second-chance pass for typos and missing spaces («الكوود»,
 // «عايزاتعلم»): squeeze repeated letters and re-check with spaces
 // removed. It only re-runs the INTENT checks, never translate/meaning
@@ -920,11 +1055,17 @@ const joinedWordContext = (joined, words, context) =>
 
 function matchFallback(normalized, tokens) {
   if (isDictionaryQuestion(tokens)) return null;
+  const joined = squeeze(normalized.replace(/\s+/gu, ""));
+  // pronounceAny with typos / missing spaces («انطقلي اي كلممه»,
+  // «انطقليايكلمه»): BEFORE the guardrail below, which would return
+  // null for a pronounce word + «كلمه».
+  if (matchPronounceAnyJoined(joined)) {
+    return { id: "pronounceAny", answer: FAQ_ANSWERS.pronounceAny };
+  }
   if (
     hasWord(tokens, ["نطق", "انطق", "pronounce", "pronunciation", "aussprache", "prononciation", "prononcer"]) &&
     hasWord(tokens, ["كلمه", "word", "wort", "mot"])
   ) return null;
-  const joined = squeeze(normalized.replace(/\s+/gu, ""));
   // 0. code error in the exam (before get-code: the error wins)
   if (
     joinedHasPhrase(joined, CODE_ERROR_PHRASES) ||
@@ -1117,6 +1258,12 @@ function matchFaqInner(text) {
       wordContextMatch(tokens, EXAM_WORDS, EXAM_CONTEXT))
   ) {
     return { id: "electronicExam" };
+  }
+
+  // --- 2c. pronounce ANY word (before learning: «انطقلي اي كلمه»
+  // is a pronounce ask, not the pronunciation-rules lesson) ---
+  if (matchPronounceAnyTokens(tokens)) {
+    return { id: "pronounceAny", answer: FAQ_ANSWERS.pronounceAny };
   }
 
   // --- 3. learning / levels / pronunciation rules ---

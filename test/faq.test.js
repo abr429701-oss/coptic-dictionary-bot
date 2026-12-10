@@ -114,6 +114,39 @@ test("learning: wanting to learn or asking pronunciation rules enter the learnin
   assert.equal(idOf("عايز ادخل الدرس"), "learning");
 });
 
+test("pronounceAny: asking to pronounce ANY word (no word named) gets the exact reply", () => {
+  const ANSWER = "نعم، قم بكتابة أي كلمة للبحث";
+  assert.equal(FAQ_ANSWERS.pronounceAny, ANSWER);
+  for (const text of [
+    "قبطي انطقلي اي كلمه",
+    "انطقلي اي كلمه",
+    "انطق لي أي كلمة",
+    "ممكن تنطقلي اي كلمة",
+    "عايز انطق اي كلمه",
+    "pronounce any word",
+    "say any word",
+    "sprich irgendein Wort",
+    "irgendein Wort",
+    "prononce n'importe quel mot",
+    "n'importe quel mot",
+  ]) {
+    assert.deepEqual(matchFaq(text), { id: "pronounceAny", answer: ANSWER }, text);
+  }
+  // Typo / missing-space second chance (squeezed, spaceless).
+  assert.deepEqual(matchFaq("انطقلي اي كلممه"), { id: "pronounceAny", answer: ANSWER });
+  assert.deepEqual(matchFaq("انطقليايكلمه"), { id: "pronounceAny", answer: ANSWER });
+  // A named word stays a dictionary search — never pronounceAny:
+  // «ايه» is not «اي», and an extra content word blocks the match.
+  assert.equal(matchFaq("ايه نطق كلمه سلام"), null);
+  assert.equal(matchFaq("انطقلي اي كلمه سلام"), null);
+  assert.equal(matchFaq("نطق اي كلمه سلام"), null);
+  assert.equal(matchFaq("pronounce any word salam"), null);
+  // Guardrails: pronunciation rules stay learning, a named Coptic
+  // word stays a dictionary search.
+  assert.equal(idOf("ازاي انطق حرف الالف"), "learning");
+  assert.equal(matchFaq("ايه نطق كلمه ⲁⲃⲃⲁ"), null);
+});
+
 test("oral quiz: wanting the oral quiz enters the learning level choice", () => {
   for (const text of [
     "عايز احل الشفوي", "عايز الشفوي", "حل الشفوي", "عايز اختبار الشفوي",

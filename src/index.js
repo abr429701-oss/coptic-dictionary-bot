@@ -8244,6 +8244,12 @@ async function dispatchFaqIntent(env, message, userId, user, faq, ctx) {
     await telegram(env, "sendMessage", { chat_id: message.chat.id, text: faq.answer });
     return true;
   }
+  if (faq.id === "pronounceAny") {
+    // Pronounce ANY word, no word named (10 Dec 2026): the exact
+    // reply «نعم، قم بكتابة أي كلمة للبحث», nothing else.
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: faq.answer });
+    return true;
+  }
   if (faq.id === "getcode") {
     await beginGetCodeFlow(env, message.chat.id, userId);
     return true;
