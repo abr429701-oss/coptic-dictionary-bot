@@ -864,6 +864,11 @@ test("learn-import: /importlearn status, one run imports everything, non-admin r
   assert.ok(anyMessage(calls, /50\/50/));
   assert.equal(calls.filter((c) => c.method === "sendVideo").length, 0);
 
+  // User 57 is a returning non-admin here (pre-seeded record): a brand-new
+  // user would also get the once-only welcome voice + how-to video first,
+  // which is the welcome flow's business, not the refusal's — the refusal
+  // itself must upload nothing.
+  kvEnv.USERS.store.set("user:57", { name: "مستخدم", firstSeen: new Date().toISOString(), registeredAt: new Date().toISOString() });
   calls = await sayMsg(kvEnv, 57, "/importlearn");
   assert.ok(anyMessage(calls, /للأدمن فقط/), "non-admin must be refused");
   assert.equal(calls.filter((c) => c.method === "sendVideo").length, 0);

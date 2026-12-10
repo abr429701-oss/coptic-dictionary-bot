@@ -1728,6 +1728,13 @@ const SHARE_POSTER_URL = "https://pub-e39b5be260724e0ea1bbf6a7db089987.r2.dev/po
 // A later take re-uploads to the same key with no code change. Local copy:
 // ~/workspace/welcome-voice/welcome-v4-take2.ogg (v3 takes are stale).
 export const WELCOME_VOICE_URL = "https://pub-e39b5be260724e0ea1bbf6a7db089987.r2.dev/welcome-voice.ogg";
+
+// Approved how-to video for brand-new users (11 Dec 2026): v2, 720x1280,
+// 100.64s. Hosted on R2 under the stable key `howto-video.mp4` in bucket
+// `coptic-lessons` — same public R2 host as the welcome voice. A later
+// take re-uploads to the same key with no code change. Sent right after
+// the welcome voice and right before the name prompt, once only.
+export const HOWTO_VIDEO_URL = "https://pub-e39b5be260724e0ea1bbf6a7db089987.r2.dev/howto-video.mp4";
 const SHARE_TEXT = `إطلاق النسخة الثانية من تطبيق القاموس القبطي الناطق Ⲭⲏⲙⲓ | Coptic Dictionary 😍🎉
 
 بعد إطلاق النسخة الأولى التجريبية، يُسعدنا أن نقدم لكم النسخة الثانية من القاموس القبطي الناطق Ⲭⲏⲙⲓ، بإصدار أكثر تطورًا وشمولًا، يضم حوالي 17,000 كلمة متنوعة، إلى جانب مجموعة كبيرة من المميزات والإضافات الجديدة التي تهدف إلى تسهيل تعلم اللغة القبطية والبحث في مفرداتها.
@@ -5631,8 +5638,8 @@ function patchRegisteredCache(userId, patch) {
 
 // Brand-new users in this update (see registerOnFirstContact): userId ->
 // timestamp of the DO's atomic creation. Consumed (deleted) once the
-// welcome voice is sent; kept on a send failure so the next message
-// retries. Pre-existing users never have an entry here.
+// welcome voice + how-to video are sent; kept on a voice-send failure so
+// the next message retries. Pre-existing users never have an entry here.
 const brandNewUsers = new Map();
 
 async function registerOnFirstContact(env, message, userId, ctx) {
@@ -5649,9 +5656,9 @@ async function registerOnFirstContact(env, message, userId, ctx) {
   }
   // Brand-new user: the DO atomically created the record (created:true
   // exactly once), so this is the user's very first message — remember it
-  // here so handleUpdate can send the welcome how-to voice before the
-  // normal flow. A pre-existing user (any record) never gets an entry and
-  // never gets the voice.
+  // here so handleUpdate can send the welcome how-to voice + video before
+  // the normal flow. A pre-existing user (any record) never gets an entry
+  // and never gets the voice or the video.
   if (result?.created) {
     if (brandNewUsers.size > 5000) brandNewUsers.clear();
     brandNewUsers.set(String(userId), Date.now());
@@ -5712,20 +5719,55 @@ async function sendWelcomeVoice(env, chatId) {
   }
 }
 
-// Sends the welcome voice to a brand-new user, once, BEFORE the normal
-// flow (name prompt / /start welcome / FAQ / search). Returns the updated
-// user record when the voice was sent, so the caller keeps the
-// welcomeVoiceSent flag in its snapshot (later saveUser calls in this
-// update spread that snapshot); null when nothing was sent. The flag is
-// written only after a successful send; a failed send keeps the
-// brand-new entry so the next message retries. Once-only is guaranteed
-// by the DO's atomic register (created:true exactly once) plus this flag.
+// The how-to video's Telegram file_id, memoized in isolate memory only
+// (same pattern as the welcome voice): the first new user after a deploy
+// sends the R2 URL and Telegram fetches it; later new users reuse the
+// file_id. No DO traffic.
+let howtoVideoFileId = null;
+export function resetHowtoVideoCache() { howtoVideoFileId = null; }
+
+// Sends the approved how-to video as a Telegram video message (MP4 from
+// the public R2 URL — same pattern as the welcome voice and the lesson
+// videos). Never throws: a failed send is logged and the caller still
+// continues to the name prompt, so a new user is never left stranded.
+async function sendHowtoVideo(env, chatId) {
+  try {
+    if (howtoVideoFileId) {
+      const cached = await telegram(env, "sendVideo", { chat_id: chatId, video: howtoVideoFileId });
+      if (cached?.ok) return { ok: true };
+      howtoVideoFileId = null;
+    }
+    const result = await telegram(env, "sendVideo", { chat_id: chatId, video: HOWTO_VIDEO_URL });
+    if (result?.ok) {
+      const fileId = result.result?.video?.file_id;
+      if (fileId) howtoVideoFileId = fileId;
+      return { ok: true };
+    }
+    console.error("How-to video failed", result?.description ?? "unknown error");
+    return { ok: false, reason: result?.description ?? "unknown error" };
+  } catch (error) {
+    console.error("How-to video failed", error instanceof Error ? error.message : "unknown error");
+    return { ok: false, reason: "threw" };
+  }
+}
+
+// Sends the welcome voice + how-to video to a brand-new user, once,
+// BEFORE the normal flow (name prompt / /start welcome / FAQ / search):
+// voice first, then video, then the caller continues to the name prompt.
+// Returns the updated user record when the voice was sent, so the caller
+// keeps the welcomeVoiceSent flag in its snapshot (later saveUser calls
+// in this update spread that snapshot); null when nothing was sent. The
+// flag is written only after a successful voice send; a failed voice send
+// keeps the brand-new entry so the next message retries. A failed video
+// send is only logged — the flag is still written and the name prompt
+// still follows, so the user is never stranded without a next step.
 async function maybeSendWelcomeVoice(env, chatId, userId, knownUser) {
   if (!env.USERS || !brandNewUsers.has(String(userId))) return null;
   const user = knownUser ?? (await getUser(env, userId));
   if (!user || user.welcomeVoiceSent) { brandNewUsers.delete(String(userId)); return null; }
   const sent = await sendWelcomeVoice(env, chatId);
   if (!sent.ok) return null; // entry kept: retry on the next message
+  await sendHowtoVideo(env, chatId); // best-effort: failure only logs
   brandNewUsers.delete(String(userId));
   const marked = { ...user, welcomeVoiceSent: true };
   await saveUser(env, userId, marked);
@@ -8855,7 +8897,8 @@ async function handleUpdate(update, env, ctx) {
     : null;
   let known = await registerPromise;
   // Brand-new user, very first message: the welcome how-to voice goes
-  // FIRST, before the name prompt / /start welcome / FAQ / search below.
+  // FIRST, then the how-to video, before the name prompt / /start welcome
+  // / FAQ / search below.
   // (Banned / lockdown / whitelist / maintenance early-returns above keep
   // the brand-new entry, so the voice is sent on the first served message
   // instead — never to a blocked user.)
