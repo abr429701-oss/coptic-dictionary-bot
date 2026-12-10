@@ -31,7 +31,7 @@
 //   blocks it, so «انطقلي اي كلمه سلام» and «ايه نطق كلمه سلام» stay
 //   dictionary searches)
 // - donate → DONATE_TEXT itself (two lines: a short line + the
-//   website's #donate deep link, 10 Dec 2026): «تبرع», «عايز اتبرع»,
+//   standalone donations page link, 10 Dec 2026): «تبرع», «عايز اتبرع»,
 //   «ادعم القاموس», «donate», «i want to donate», «support the
 //   dictionary» and their variants.
 //   A bare «تبرع» / «التبرع» / «donate» triggers too (exact whole-token
@@ -128,21 +128,23 @@
 // quiz …), before the dictionary search. Menu-button taps and commands
 // are consumed earlier in handleUpdate, so they never reach matchFaq.
 
-// Donate (10 Dec 2026, reply shortened by user order the same day):
-// the exact text, verbatim as the user wrote it — two lines, one
+// Donate (10 Dec 2026, reply shortened by user order the same day;
+// link moved to the standalone donations page by user order the same
+// day): the exact text, verbatim as the user wrote it — two lines, one
 // message. No trailing newline: the template closes right after the
-// last character. The website's donate panel (the #donate deep link)
-// carries all payment details (InstaPay, Ko-fi, bank transfer) with
-// copy buttons — the bot itself sends no payment details at all.
+// last character. The standalone donations page carries all payment
+// details (InstaPay, Ko-fi, bank transfer) with copy buttons — the
+// bot itself sends no payment details at all.
 export const DONATE_TEXT = `يمكنك التبرع للقاموس القبطي الناطق عن طريق:
-https://copticdictionry.neocities.org/#donate`;
+https://abr429701-oss.github.io/coptic-dictionary-web/donate/`;
 
 export const FAQ_ANSWERS = {
   translatePhrase: "الخاصية دي غير متاحة",
-  // Donate (10 Dec 2026, reply shortened by user order the same day):
-  // two lines only — a short line + the website's #donate deep link.
-  // No payment details in the bot's own text; the website's donate
-  // panel carries them. One message, plain text, no media, no buttons.
+  // Donate (10 Dec 2026, reply shortened by user order the same day;
+  // link moved to the standalone donations page by user order the same
+  // day): two lines only — a short line + the standalone donations
+  // page link. No payment details in the bot's own text; the donations
+  // page carries them. One message, plain text, no media, no buttons.
   // Shared by the FAQ intent and the /donate command (src/index.js
   // sendDonate) — one canonical copy.
   donate: DONATE_TEXT,

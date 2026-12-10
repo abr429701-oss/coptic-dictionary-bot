@@ -149,16 +149,17 @@ test("pronounceAny: asking to pronounce ANY word (no word named) gets the exact 
 
 test("donate: the task-list phrases (AR + EN) get the exact donate reply", () => {
   // The canonical text: verbatim as the user wrote it (10 Dec 2026,
-  // reply shortened by his order the same day) — two lines only, one
-  // message: a short line + the website's #donate deep link. No
-  // payment details in the bot's own text at all.
+  // reply shortened by his order the same day; link moved to the
+  // standalone donations page by his order the same day) — two lines
+  // only, one message: a short line + the standalone donations page
+  // link. No payment details in the bot's own text at all.
   assert.equal(FAQ_ANSWERS.donate, DONATE_TEXT);
   assert.equal(
     DONATE_TEXT,
-    "يمكنك التبرع للقاموس القبطي الناطق عن طريق:\nhttps://copticdictionry.neocities.org/#donate",
+    "يمكنك التبرع للقاموس القبطي الناطق عن طريق:\nhttps://abr429701-oss.github.io/coptic-dictionary-web/donate/",
     "the donate reply is exactly the two-line text, byte-for-byte",
   );
-  assert.equal([...DONATE_TEXT].length, 89, "the donate reply is 89 characters, one message");
+  assert.equal([...DONATE_TEXT].length, 105, "the donate reply is 105 characters, one message");
   for (const forbidden of [
     "ipn.eg", "ko-fi", "Grey", "CLJU", "213669706217", "69450916",
     "101019644", "InstaPay", "إنستاباي", "PayPal", "بنك", "حساب",
