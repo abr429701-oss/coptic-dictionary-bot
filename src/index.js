@@ -843,6 +843,69 @@ function getCodeRegistryAuthOk(request, env) {
   return (request.headers.get("authorization") ?? "") === `Bearer ${secret}`;
 }
 
+// /donate usage tracking (2026-12-10, user-approved): every /donate
+// reply on Telegram, every donate-page view and every donate-link tap
+// on any platform is one hit in the DO list `donate:hits` (capped at
+// the last 1000 — older entries drop). A separate digest worker polls
+// GET /donate-hits?since=<last-seen-ms> every 15 min; this Worker
+// only logs. Hits carry code+name when the student is known, so the
+// digest can say WHO donated/asked — never a raw PSID/LID or token.
+const DONATE_HITS_KEY = "donate:hits";
+const DONATE_HITS_MAX = 1000;
+const DONATE_PLATFORMS = ["telegram", "whatsapp", "messenger", "web"];
+const DONATE_EVENTS = ["donate_command", "pageview", "instapay_click", "kofi_click", "copy_click"];
+// Validate + normalize a hit body; null when platform/event are not
+// one of the known values. Optional strings are trimmed and capped;
+// ts is the client's when sane, else the server stamps it.
+function normalizeDonateHit(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const platform = String(body.platform ?? "").trim();
+  const event = String(body.event ?? "").trim();
+  if (!DONATE_PLATFORMS.includes(platform) || !DONATE_EVENTS.includes(event)) return null;
+  const ts = Number(body.ts);
+  return {
+    platform,
+    event,
+    code: String(body.code ?? "").trim().slice(0, 20),
+    name: String(body.name ?? "").trim().slice(0, 60),
+    detail: String(body.detail ?? "").trim().slice(0, 200),
+    ts: Number.isFinite(ts) && ts > 0 ? Math.floor(ts) : Date.now(),
+  };
+}
+async function appendDonateHit(env, hit) {
+  if (!env.USERS || !hit) return false;
+  try {
+    await storeCall(env, { op: "donateAppend", value: hit });
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function readDonateHits(env) {
+  if (!env.USERS) return [];
+  try {
+    const value = (await storeCall(env, { op: "get", key: DONATE_HITS_KEY })).value ?? [];
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+// Record one hit, fail silent by design: logging must NEVER break or
+// delay a reply — the caller sends the reply first, then calls this.
+async function recordDonateHit(env, hit) {
+  const valid = normalizeDonateHit(hit);
+  if (!valid) return;
+  await appendDonateHit(env, valid);
+}
+// Identity for a Telegram donate hit: the student's code+name when
+// known (get-code record), else the Telegram display name.
+function donateIdentity(user, message) {
+  return {
+    code: String(user?.getcodeScreenshotCode ?? "").trim(),
+    name: String(user?.getcodeScreenshotName ?? user?.name ?? displayName(message?.from) ?? "").trim(),
+  };
+}
+
 // "الحصول على الرقم الكودي": the in-bot version of the Apps Script web
 // form (see src/getcode.js). Two steps — phone first, then name — kept
 // in the user record (getcodeStep/getcodePhone) and read by the hook
@@ -1806,8 +1869,13 @@ async function sendLinksList(env, chatId) {
 // بلا أي تفاصيل دفع في نص البوت؛ التفاصيل كلها في لوحة التبرع على
 // الموقع. رسالة نصية واحدة، بلا صورة ولا أزرار. The FAQ donate
 // intent and the /donate command share this one canonical copy.
-async function sendDonate(env, chatId) {
+async function sendDonate(env, chatId, user, message) {
   await telegram(env, "sendMessage", { chat_id: chatId, text: DONATE_TEXT, disable_web_page_preview: true });
+  // Usage tracking (2026-12-10): logged AFTER the reply is sent, so a
+  // logging failure can never break or delay it — recordDonateHit fails
+  // silent by design.
+  const { code, name } = donateIdentity(user, message);
+  await recordDonateHit(env, { platform: "telegram", event: "donate_command", code, name });
 }
 
 // ---- KHMI_NOFICATION watch (طلب المستخدم 27 نوفمبر 2026) ----
@@ -4379,6 +4447,19 @@ export class UserStore {
     // (and losing buffered data when the put failed after the buffer was
     // cleared). The Worker keeps only what it already sent; entries
     // tracked while the RPC is in flight stay buffered for the next flush.
+    if (op === "donateAppend") {
+      // /donate usage tracking (2026-12-10): one RPC appends a hit to
+      // the `donate:hits` list, capped at the last DONATE_HITS_MAX
+      // entries — the read-modify-write happens inside the DO, so two
+      // concurrent appends cannot lose each other. value: one
+      // normalized hit {platform, event, code, name, detail, ts}.
+      const hit = value && typeof value === "object" && !Array.isArray(value) ? value : null;
+      if (!hit) return Response.json({ ok: false });
+      const previous = (await storage.get(DONATE_HITS_KEY)) ?? [];
+      const list = Array.isArray(previous) ? previous : [];
+      await storage.put(DONATE_HITS_KEY, [...list, hit].slice(-DONATE_HITS_MAX));
+      return Response.json({ ok: true });
+    }
     if (op === "historyAppend") {
       // value: { [userId]: entries[] } — per-user history:<id> keys
       // (capped), replacing the one global history:snapshot for all users.
@@ -8398,7 +8479,7 @@ async function dispatchFaqIntent(env, message, userId, user, faq, ctx) {
     // re-asked for the name by the awaitingName gate, exactly like
     // the other FAQ intents (the gate calls this dispatcher, then
     // re-sends FIRST_TIME_TEXT and stays in the gate).
-    await sendDonate(env, message.chat.id);
+    await sendDonate(env, message.chat.id, user, message);
     return true;
   }
   if (faq.id === "keyboard") {
@@ -9940,7 +10021,8 @@ async function handleUpdate(update, env, ctx) {
   // superseded by this canonical text — that handler is unreachable
   // for /donate and is left untouched.
   if (text === "/donate") {
-    await sendDonate(env, message.chat.id);
+    const user = known ?? await getUser(env, userId);
+    await sendDonate(env, message.chat.id, user, message);
     return;
   }
   if (text === "/stopbroadcast") {
@@ -11008,7 +11090,42 @@ export default {
       }
       return Response.json({ ok: false, error: "bad-method" }, { status: 405 });
     }
-    // Shared quiz data for the other bots (2026-11-29, user order): what
+    // /donate usage tracking (2026-12-10, user-approved 15-min digest):
+    // this Worker only LOGS — a separate digest worker polls
+    // GET /donate-hits?since=<last-seen-ms>. Both endpoints require
+    // `Authorization: Bearer <GETCODE_REGISTRY_SECRET>` (the same Bearer
+    // secret the other bots already hold for /getcode-registry); without
+    // the secret configured they reject, exactly like /getcode-registry.
+    //   POST /donate-hit {platform, event, code?, name?, detail?, ts?}
+    //     → {ok:true} — appends one hit to the DO list `donate:hits`
+    //     (capped at the last 1000). Sends CORS `*` (incl. an OPTIONS
+    //     preflight) so the static donate page can beacon it from a
+    //     browser. Bad platform/event → 400 bad-input; malformed JSON →
+    //     400 bad-request; other methods → 405.
+    //   GET /donate-hits?since=<unix-ms>
+    //     → {hits:[{platform,event,code,name,detail,ts}, ...]} — entries
+    //     with ts > since, oldest first (missing/invalid since → 0,
+    //     i.e. all kept hits). No CORS: only the digest worker reads it.
+    if (url.pathname === "/donate-hit") {
+      const corsHeaders = { "access-control-allow-origin": "*", "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "authorization, content-type" };
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
+      if (!getCodeRegistryAuthOk(request, env)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401, headers: { "access-control-allow-origin": "*" } });
+      if (request.method !== "POST") return Response.json({ ok: false, error: "bad-method" }, { status: 405, headers: { "access-control-allow-origin": "*" } });
+      let body = {};
+      try { body = await request.json(); } catch { return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: { "access-control-allow-origin": "*" } }); }
+      const hit = normalizeDonateHit(body);
+      if (!hit) return Response.json({ ok: false, error: "bad-input" }, { status: 400, headers: { "access-control-allow-origin": "*" } });
+      await appendDonateHit(env, hit);
+      return Response.json({ ok: true }, { headers: { "access-control-allow-origin": "*" } });
+    }
+    if (url.pathname === "/donate-hits") {
+      if (!getCodeRegistryAuthOk(request, env)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+      if (request.method !== "GET") return Response.json({ ok: false, error: "bad-method" }, { status: 405 });
+      const since = Number(url.searchParams.get("since") ?? 0);
+      const sinceMs = Number.isFinite(since) && since > 0 ? Math.floor(since) : 0;
+      const hits = (await readDonateHits(env)).filter((hit) => Number(hit?.ts ?? 0) > sinceMs);
+      return Response.json({ hits });
+    }
     // he adds with /addquiz (and edits with /editquiz) on Telegram must
     // reach WhatsApp and Messenger. GET /quiz-data serves the SAME lesson
     // data Telegram serves — DO records only (the obsolete 3-file bundle
