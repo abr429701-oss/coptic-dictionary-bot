@@ -148,15 +148,21 @@ test("pronounceAny: asking to pronounce ANY word (no word named) gets the exact 
 });
 
 test("donate: the task-list phrases (AR + EN) get the exact donate reply", () => {
-  // The canonical text: verbatim as the user wrote it — 925 characters
-  // (code points), one message. InstaPay + Ko-fi + Grey bank transfer.
+  // The canonical text: verbatim as the user wrote it (10 Dec 2026,
+  // reply shortened by his order the same day) — two lines only, one
+  // message: a short line + the website's #donate deep link. No
+  // payment details in the bot's own text at all.
   assert.equal(FAQ_ANSWERS.donate, DONATE_TEXT);
-  assert.equal([...DONATE_TEXT].length, 925, "the donate reply is 925 characters, one message");
-  for (const url of [
-    "https://ipn.eg/S/ebramtelda/instapay/4NHiYo",
-    "https://ko-fi.com/coptic_dictionary/tip",
-    "GB55CLJU04130769450916",
-  ]) assert.ok(DONATE_TEXT.includes(url), `the donate reply carries ${url}`);
+  assert.equal(
+    DONATE_TEXT,
+    "يمكنك التبرع للقاموس القبطي الناطق عن طريق:\nhttps://copticdictionry.neocities.org/#donate",
+    "the donate reply is exactly the two-line text, byte-for-byte",
+  );
+  assert.equal([...DONATE_TEXT].length, 89, "the donate reply is 89 characters, one message");
+  for (const forbidden of [
+    "ipn.eg", "ko-fi", "Grey", "CLJU", "213669706217", "69450916",
+    "101019644", "InstaPay", "إنستاباي", "PayPal", "بنك", "حساب",
+  ]) assert.ok(!DONATE_TEXT.includes(forbidden), `no payment details in the donate reply: ${forbidden}`);
   assert.ok(!DONATE_TEXT.includes("اضغط"), "no pressing in the donate reply");
   assert.ok(!DONATE_TEXT.includes("اكتب الأمر"), "no pointer text in the donate reply");
   // Every phrase from the task list (Arabic + English).
@@ -166,6 +172,11 @@ test("donate: the task-list phrases (AR + EN) get the exact donate reply", () =>
     "donate", "how can I donate", "i want to donate",
     "support the dictionary",
   ]) {
+    assert.deepEqual(matchFaq(text), { id: "donate", answer: DONATE_TEXT }, text);
+  }
+  // The two newly mentioned phrases (10 Dec 2026): «أنا» in front of
+  // the want-to-donate ask still triggers the donate intent.
+  for (const text of ["أنا عايز أتبرع", "أنا عايزة أتبرع"]) {
     assert.deepEqual(matchFaq(text), { id: "donate", answer: DONATE_TEXT }, text);
   }
   // Close variants: other verb forms, question mark, typos / missing spaces.

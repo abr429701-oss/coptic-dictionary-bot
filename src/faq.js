@@ -30,9 +30,10 @@
 //   «انطقلي اي كلمه», «pronounce any word»; any extra content word
 //   blocks it, so «انطقلي اي كلمه سلام» and «ايه نطق كلمه سلام» stay
 //   dictionary searches)
-// - donate → DONATE_TEXT itself (InstaPay + Ko-fi + Grey bank transfer,
-//   10 Dec 2026): «تبرع», «عايز اتبرع», «ادعم القاموس», «donate»,
-//   «i want to donate», «support the dictionary» and their variants.
+// - donate → DONATE_TEXT itself (two lines: a short line + the
+//   website's #donate deep link, 10 Dec 2026): «تبرع», «عايز اتبرع»,
+//   «ادعم القاموس», «donate», «i want to donate», «support the
+//   dictionary» and their variants.
 //   A bare «تبرع» / «التبرع» / «donate» triggers too (exact whole-token
 //   check before the single-word guardrail); a dictionary question
 //   about donating («معني تبرع») still searches the word, via the
@@ -127,52 +128,23 @@
 // quiz …), before the dictionary search. Menu-button taps and commands
 // are consumed earlier in handleUpdate, so they never reach matchFaq.
 
-// Donate (10 Dec 2026): the exact text, verbatim as the user wrote
-// it — 925 characters (code points), one message. No trailing newline:
-// the template closes right after the last character.
-export const DONATE_TEXT = `💝 تبرع لدعم القاموس
-دعمك بيساعدنا نكمل: السيرفرات، تسجيل النطق، وتطبيقات الموبايل.
-
-🇪🇬 من مصر — إنستاباي:
-https://ipn.eg/S/ebramtelda/instapay/4NHiYo
-
-🌍 من خارج مصر — Ko-fi (بطاقة أو PayPal):
-https://ko-fi.com/coptic_dictionary/tip
-
-🏦 أو تحويل بنكي (Grey):
-
-💵 دولار (USD)
-الاسم: Abram Merzik fangary Khalil
-رقم الحساب: 213669706217
-البنك: Lead
-توجيه ACH: 101019644
-توجيه الحوالة: 101019644
-نوع الحساب: Checking
-عنوان البنك: 1801 Main St., Kansas City, MO 64108
-
-💷 باوند (GBP)
-الاسم: Abram Merzik fangary Khalil
-رقم الحساب: 69450916
-البنك: Clear Junction Limited
-رمز الفرز: 04-13-07
-عنوان البنك: 4th Floor Imperial House, 15 Kingsway, London, United Kingdom, WC2B 6UN
-
-💶 يورو (EUR)
-الاسم: Abram Merzik fangary Khalil
-رقم الحساب: 69450916
-البنك: Clear Junction Limited
-رمز الفرز: 04-13-07
-SWIFT / BIC: CLJUGB21XXX
-IBAN: GB55CLJU04130769450916
-عنوان البنك: 4th Floor Imperial House, 15 Kingsway, London, United Kingdom, WC2B 6UN`;
+// Donate (10 Dec 2026, reply shortened by user order the same day):
+// the exact text, verbatim as the user wrote it — two lines, one
+// message. No trailing newline: the template closes right after the
+// last character. The website's donate panel (the #donate deep link)
+// carries all payment details (InstaPay, Ko-fi, bank transfer) with
+// copy buttons — the bot itself sends no payment details at all.
+export const DONATE_TEXT = `يمكنك التبرع للقاموس القبطي الناطق عن طريق:
+https://copticdictionry.neocities.org/#donate`;
 
 export const FAQ_ANSWERS = {
   translatePhrase: "الخاصية دي غير متاحة",
-  // Donate (10 Dec 2026): the exact text, verbatim as the user wrote
-  // it — InstaPay (Egypt) + Ko-fi (abroad) + Grey bank transfer
-  // (USD/GBP/EUR). 925 characters (code points), one message, plain
-  // text, no media, no buttons. Shared by the FAQ intent and the
-  // /donate command (src/index.js sendDonate) — one canonical copy.
+  // Donate (10 Dec 2026, reply shortened by user order the same day):
+  // two lines only — a short line + the website's #donate deep link.
+  // No payment details in the bot's own text; the website's donate
+  // panel carries them. One message, plain text, no media, no buttons.
+  // Shared by the FAQ intent and the /donate command (src/index.js
+  // sendDonate) — one canonical copy.
   donate: DONATE_TEXT,
   // Code error in the exam (user 4 Dec ~07:09, link added ~07:15): his
   // exact words, then the link VERBATIM on the next line. Telegram gets
@@ -821,6 +793,7 @@ const DOWNLOAD_CONTEXT = ["منين", "فين", "ازاي", "لينك", "راب�
 const DONATE_PHRASES = [
   "تبرع", "التبرع", "تبرع للقاموس", "التبرع للقاموس",
   "عايز اتبرع", "عايزه اتبرع", "عاوز اتبرع", "عاوزه اتبرع",
+  "انا عايز اتبرع", "انا عايزه اتبرع",
   "عايز اتبرع للقاموس", "عايزه اتبرع للقاموس",
   "ازاي اتبرع", "كيف اتبرع", "ازاي اتبرع للقاموس", "كيف اتبرع للقاموس",
   "ادعم القاموس", "عايز ادعم القاموس", "عايزه ادعم القاموس",

@@ -1801,9 +1801,10 @@ async function sendLinksList(env, chatId) {
   await telegram(env, "sendMessage", { chat_id: chatId, text: LINKS_TEXT, disable_web_page_preview: true });
 }
 
-// /donate — طرق التبرع لدعم القاموس (10 ديسمبر 2026): DONATE_TEXT
-// (src/faq.js) حرفيًا كما كتبه المستخدم — إنستاباي + Ko-fi + تحويل
-// بنكي (Grey) — رسالة نصية واحدة، بلا صورة ولا أزرار. The FAQ donate
+// /donate — رابط لوحة التبرع في الموقع (10 ديسمبر 2026، مختصر بأمر
+// المستخدم في اليوم نفسه): DONATE_TEXT (src/faq.js) — سطران فقط،
+// بلا أي تفاصيل دفع في نص البوت؛ التفاصيل كلها في لوحة التبرع على
+// الموقع. رسالة نصية واحدة، بلا صورة ولا أزرار. The FAQ donate
 // intent and the /donate command share this one canonical copy.
 async function sendDonate(env, chatId) {
   await telegram(env, "sendMessage", { chat_id: chatId, text: DONATE_TEXT, disable_web_page_preview: true });
