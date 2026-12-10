@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker, { UserStore } from "../src/index.js";
-import { FAQ_ANSWERS, FAQ_CERT_LEVEL_TEXT, FAQ_LEARN_LEVEL_TEXT, normalizeFaqText, matchFaq, extractFaqName } from "../src/faq.js";
+import { FAQ_ANSWERS, FAQ_CERT_LEVEL_TEXT, FAQ_LEARN_LEVEL_TEXT, DONATE_TEXT, normalizeFaqText, matchFaq, extractFaqName } from "../src/faq.js";
 
 // FAQ direct entry (Telegram only, 4 Dec 2026, user order): a student's
 // question takes him DIRECTLY into the thing — the matcher returns the
@@ -145,6 +145,54 @@ test("pronounceAny: asking to pronounce ANY word (no word named) gets the exact 
   // word stays a dictionary search.
   assert.equal(idOf("ازاي انطق حرف الالف"), "learning");
   assert.equal(matchFaq("ايه نطق كلمه ⲁⲃⲃⲁ"), null);
+});
+
+test("donate: the task-list phrases (AR + EN) get the exact donate reply", () => {
+  // The canonical text: verbatim as the user wrote it — 925 characters
+  // (code points), one message. InstaPay + Ko-fi + Grey bank transfer.
+  assert.equal(FAQ_ANSWERS.donate, DONATE_TEXT);
+  assert.equal([...DONATE_TEXT].length, 925, "the donate reply is 925 characters, one message");
+  for (const url of [
+    "https://ipn.eg/S/ebramtelda/instapay/4NHiYo",
+    "https://ko-fi.com/coptic_dictionary/tip",
+    "GB55CLJU04130769450916",
+  ]) assert.ok(DONATE_TEXT.includes(url), `the donate reply carries ${url}`);
+  assert.ok(!DONATE_TEXT.includes("اضغط"), "no pressing in the donate reply");
+  assert.ok(!DONATE_TEXT.includes("اكتب الأمر"), "no pointer text in the donate reply");
+  // Every phrase from the task list (Arabic + English).
+  for (const text of [
+    "تبرع", "التبرع", "عايز اتبرع", "عايزة اتبرع", "ادعم القاموس",
+    "التبرع", "ازاي اتبرع", "عايز ادعم القاموس", "ساهم في القاموس",
+    "donate", "how can I donate", "i want to donate",
+    "support the dictionary",
+  ]) {
+    assert.deepEqual(matchFaq(text), { id: "donate", answer: DONATE_TEXT }, text);
+  }
+  // Close variants: other verb forms, question mark, typos / missing spaces.
+  for (const text of [
+    "عاوز اتبرع", "عايزه اتبرع", "كيف اتبرع", "عايز ادعم",
+    "ازاي ادعم القاموس", "تبرع؟", "donate?",
+    "How do I donate", "I would like to donate",
+    "i want to support the dictionary",
+    "how can i support the dictionary",
+  ]) assert.equal(idOf(text), "donate", text);
+  assert.equal(idOf("عايز اتببرع"), "donate");
+  assert.equal(idOf("عايزاتبرع"), "donate");
+  // Guardrails: a named dictionary word search never triggers donate —
+  // a bare word, a different word holding «تبرع» as a substring
+  // («متبرع»), a bare «دعم», and a meaning question about donating
+  // («معني تبرع») all stay dictionary searches.
+  assert.equal(matchFaq("سلام"), null);
+  assert.equal(matchFaq("متبرع"), null);
+  assert.equal(matchFaq("دعم"), null);
+  assert.equal(matchFaq("تبرعات"), null);
+  assert.equal(idOf("معني تبرع"), "meaningWord");
+  assert.equal(idOf("يعني ايه تبرع"), "meaningWord");
+  assert.equal(idOf("معني دعم"), "meaningWord");
+  // «i need support» (no dictionary word) is a help ask, not a donation.
+  assert.equal(matchFaq("i need support"), null);
+  // The slash rule is untouched: a bare command name stays a search.
+  assert.equal(matchFaq("start"), null);
 });
 
 test("oral quiz: wanting the oral quiz enters the learning level choice", () => {
@@ -1402,6 +1450,66 @@ test("worker: asking to download sends the /links LINKS LIST (12 links, no annou
   const photos = calls.filter((c) => c.url.endsWith("/sendPhoto") && String(c.payload?.chat_id) === String(chatId));
   assert.equal(photos.length, 0, "no poster photo for the download intent");
   assert.ok(!toUser.some((c) => String(c.payload.text ?? "").includes("نرجو منك نشر ومشاركة البوست السابق")), "no share closing line for the download intent");
+});
+
+test("worker: /donate sends the canonical donate text, one message, no photo", async () => {
+  const calls = [];
+  fakeTelegramApi(calls);
+  const chatId = 9124;
+  await worker.fetch(updateRequest({
+    message: { message_id: 1, text: "/donate", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 1 },
+  }), env);
+  const toUser = sendMessagesTo(calls, chatId);
+  assert.equal(toUser.length, 1, "/donate sends exactly one message: the donate text");
+  assert.equal(String(toUser[0].payload.text ?? ""), DONATE_TEXT, "the /donate reply is the canonical text byte-for-byte");
+  assert.equal(toUser[0].payload.reply_markup, undefined, "plain text reply, no buttons");
+  const photos = calls.filter((c) => c.url.endsWith("/sendPhoto") && String(c.payload?.chat_id) === String(chatId));
+  assert.equal(photos.length, 0, "no photo for /donate");
+});
+
+test("worker: asking to donate (FAQ) sends the same donate text", async () => {
+  const calls = [];
+  fakeTelegramApi(calls);
+  const chatId = 9125;
+  await worker.fetch(updateRequest({
+    message: { message_id: 1, text: "عايز اتبرع", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 1 },
+  }), env);
+  const toUser = sendMessagesTo(calls, chatId);
+  assert.equal(toUser.length, 1, "the donate intent sends exactly one message");
+  assert.equal(String(toUser[0].payload.text ?? ""), DONATE_TEXT);
+  assert.ok(!toUser.some((c) => String(c.payload.text ?? "").includes("اكتب الأمر")), "no pointer text");
+  assert.ok(!toUser.some((c) => String(c.payload.text ?? "").includes("<b>الكلمة:</b>")), "no dictionary card must be sent for a donate question");
+});
+
+test("worker: a donate question inside the awaitingName gate is answered and the name is re-asked", async () => {
+  const kvEnv = { ...env, USERS: fakeKv() };
+  const calls = [];
+  fakeTelegramApi(calls);
+  const chatId = 9126;
+  // /start for a first-time user: the bot asks for the name (gate opens).
+  await worker.fetch(updateRequest({
+    message: { message_id: 1, text: "/start", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 1 },
+  }), kvEnv);
+  calls.length = 0;
+  // The donate question instead of a name: answered, then the name
+  // prompt again — never registered as the name.
+  await worker.fetch(updateRequest({
+    message: { message_id: 2, text: "عايز اتبرع", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 2 },
+  }), kvEnv);
+  const toUser = sendMessagesTo(calls, chatId);
+  assert.equal(toUser.length, 2, "the gate answers the intent, then re-asks for the name");
+  assert.equal(String(toUser[0].payload.text ?? ""), DONATE_TEXT, "first the donate reply");
+  assert.ok(String(toUser[1].payload.text ?? "").includes("إدخال اسمك"), "then the name prompt again");
+  // The name still registers afterwards — the question was not stored
+  // as the name. The /start commands list carries /donate.
+  calls.length = 0;
+  await worker.fetch(updateRequest({
+    message: { message_id: 3, text: "مينا جرجس", chat: { id: chatId, type: "private" }, from: { id: chatId, first_name: "Test" }, date: 3 },
+  }), kvEnv);
+  const after = sendMessagesTo(calls, chatId);
+  const help = after.find((c) => String(c.payload.text ?? "").includes("القاموس القبطي الناطق — الأوامر"));
+  assert.ok(help, "registration completes and the commands list is sent");
+  assert.ok(String(help.payload.text ?? "").includes("/donate — تبرع لدعم القاموس"), "the /start list carries /donate");
 });
 
 test("worker: asking for the keyboard opens the Coptic keyboard composer", async () => {

@@ -140,7 +140,8 @@ test("user-menu: the /start commands list shows /menu after /learn", async () =>
     "/links — روابط القاموس: التطبيق والموقع والبوتات",
     "/share — مشاركة إعلان النسخة الثانية",
     "/copticname — اكتب اسمك بالحروف القبطية",
-  ], "the general section lists the nine commands with /menu after /learn");
+    "/donate — تبرع لدعم القاموس",
+  ], "the general section lists the ten commands with /menu after /learn");
 });
 
 test("user-menu: /links sends the canonical 12-link list byte-for-byte (unified label)", async () => {

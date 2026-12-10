@@ -30,6 +30,13 @@
 //   «انطقلي اي كلمه», «pronounce any word»; any extra content word
 //   blocks it, so «انطقلي اي كلمه سلام» and «ايه نطق كلمه سلام» stay
 //   dictionary searches)
+// - donate → DONATE_TEXT itself (InstaPay + Ko-fi + Grey bank transfer,
+//   10 Dec 2026): «تبرع», «عايز اتبرع», «ادعم القاموس», «donate»,
+//   «i want to donate», «support the dictionary» and their variants.
+//   A bare «تبرع» / «التبرع» / «donate» triggers too (exact whole-token
+//   check before the single-word guardrail); a dictionary question
+//   about donating («معني تبرع») still searches the word, via the
+//   meaning extraction that runs first.
 //
 // RULE (user 4 Dec ~06:02): there is NO pressing — no «اضغط» in ANY
 // user-facing FAQ text, and no «اكتب الأمر» in any FAQ response anymore.
@@ -110,7 +117,7 @@
 // (oral before electronic: «عايز أمتحن شفوي» is the oral quiz, not the
 // electronic exam; both before learning), pronounceAny (before
 // learning: «انطقلي اي كلمه» is a pronounce ask, not the
-// pronunciation-rules lesson), learning, botinfo, download,
+// pronunciation-rules lesson), learning, botinfo, download, donate,
 // keyboard, name, then the typo/missing-space fallback. Certificate
 // precedes learning on purpose: «عايز شهاده المستوي الاول» is a
 // certificate ask that also contains the level phrase «المستوي الاول» —
@@ -120,8 +127,53 @@
 // quiz …), before the dictionary search. Menu-button taps and commands
 // are consumed earlier in handleUpdate, so they never reach matchFaq.
 
+// Donate (10 Dec 2026): the exact text, verbatim as the user wrote
+// it — 925 characters (code points), one message. No trailing newline:
+// the template closes right after the last character.
+export const DONATE_TEXT = `💝 تبرع لدعم القاموس
+دعمك بيساعدنا نكمل: السيرفرات، تسجيل النطق، وتطبيقات الموبايل.
+
+🇪🇬 من مصر — إنستاباي:
+https://ipn.eg/S/ebramtelda/instapay/4NHiYo
+
+🌍 من خارج مصر — Ko-fi (بطاقة أو PayPal):
+https://ko-fi.com/coptic_dictionary/tip
+
+🏦 أو تحويل بنكي (Grey):
+
+💵 دولار (USD)
+الاسم: Abram Merzik fangary Khalil
+رقم الحساب: 213669706217
+البنك: Lead
+توجيه ACH: 101019644
+توجيه الحوالة: 101019644
+نوع الحساب: Checking
+عنوان البنك: 1801 Main St., Kansas City, MO 64108
+
+💷 باوند (GBP)
+الاسم: Abram Merzik fangary Khalil
+رقم الحساب: 69450916
+البنك: Clear Junction Limited
+رمز الفرز: 04-13-07
+عنوان البنك: 4th Floor Imperial House, 15 Kingsway, London, United Kingdom, WC2B 6UN
+
+💶 يورو (EUR)
+الاسم: Abram Merzik fangary Khalil
+رقم الحساب: 69450916
+البنك: Clear Junction Limited
+رمز الفرز: 04-13-07
+SWIFT / BIC: CLJUGB21XXX
+IBAN: GB55CLJU04130769450916
+عنوان البنك: 4th Floor Imperial House, 15 Kingsway, London, United Kingdom, WC2B 6UN`;
+
 export const FAQ_ANSWERS = {
   translatePhrase: "الخاصية دي غير متاحة",
+  // Donate (10 Dec 2026): the exact text, verbatim as the user wrote
+  // it — InstaPay (Egypt) + Ko-fi (abroad) + Grey bank transfer
+  // (USD/GBP/EUR). 925 characters (code points), one message, plain
+  // text, no media, no buttons. Shared by the FAQ intent and the
+  // /donate command (src/index.js sendDonate) — one canonical copy.
+  donate: DONATE_TEXT,
   // Code error in the exam (user 4 Dec ~07:09, link added ~07:15): his
   // exact words, then the link VERBATIM on the next line. Telegram gets
   // https://telegram.me/Abraam55 — the facebook.com/ebram55 link is
@@ -754,6 +806,52 @@ const DOWNLOAD_VERBS = ["تحميل", "احمل", "انزل", "حمل", "نزل"
 const DOWNLOAD_NOUNS = ["تطبيق", "برنامج", "ابلكيشن", "ابليكيشن", "app", "application", "apk", "appli", "links"];
 const DOWNLOAD_CONTEXT = ["منين", "فين", "ازاي", "لينك", "رابط", "عايز", "اعمل", "link", "lien", "where", "how", "can", "t", "not", "cant", "cannot", "won", "doesn", "please", "ou", "comment", "ich", "je", "mochte", "veux", "arrive", "send", "give", "me"];
 
+// ---------------------------------------------------------------------------
+// Donate (10 Dec 2026): the FAQ intent + the /donate command share
+// DONATE_TEXT above. Phrases are the task list verbatim (normalized:
+// ة→ه, ى→ي, alef folding) plus the same ask in the other Egyptian
+// verb forms (عاوز/عايزه) — «تبرع» / «التبرع» / «donate» also trigger
+// BARE (exact whole-token check in matchFaqInner, before the
+// single-word guardrail). «support» is deliberately NOT a trigger
+// word: «i need support» is a help ask, not a donation — «support
+// the dictionary» only matches as a phrase. A dictionary question
+// about donating («معني تبرع») never reaches here: the meaning
+// extraction above returns meaningWord first.
+// ---------------------------------------------------------------------------
+const DONATE_PHRASES = [
+  "تبرع", "التبرع", "تبرع للقاموس", "التبرع للقاموس",
+  "عايز اتبرع", "عايزه اتبرع", "عاوز اتبرع", "عاوزه اتبرع",
+  "عايز اتبرع للقاموس", "عايزه اتبرع للقاموس",
+  "ازاي اتبرع", "كيف اتبرع", "ازاي اتبرع للقاموس", "كيف اتبرع للقاموس",
+  "ادعم القاموس", "عايز ادعم القاموس", "عايزه ادعم القاموس",
+  "عاوز ادعم القاموس", "عاوزه ادعم القاموس", "دعم القاموس",
+  "عايز ادعم", "عايز ادعمكم",
+  "ساهم في القاموس", "عايز اساهم في القاموس", "المساهمه في القاموس",
+  "تبرعات", "التبرعات",
+  // English
+  "donate", "i want to donate", "i would like to donate",
+  "how can i donate", "how do i donate", "how to donate",
+  "donate to the dictionary",
+  "support the dictionary", "i want to support the dictionary",
+  "i would like to support the dictionary",
+  "how can i support the dictionary", "how do i support the dictionary",
+  "support the coptic dictionary",
+  "i want to support the coptic dictionary",
+];
+const DONATE_WORDS = [
+  "تبرع", "تبرعات", "اتبرع", "اتبرعوا", "تبرعوا", "ادعم", "ادعمي",
+  "ادعموا", "ساهم", "ساهمي", "ساهموا", "دعم",
+  "donate", "donates", "donated", "donating", "donation", "donations",
+];
+// Bare single-word donate triggers (exact whole token, ال prefix
+// allowed: «التبرع» matches «تبرع»). «متبرع» does NOT match — it is
+// a different word and stays a dictionary search.
+const DONATE_SINGLE_WORDS = ["تبرع", "donate"];
+const DONATE_CONTEXT = [
+  ...WANT, ...HOW,
+  "قاموس", "القاموس", "للقاموس", "قبطي", "coptic", "dictionary",
+];
+
 const CERTIFICATE_PHRASES = [
   "اخد الشهاده", "اخذ الشهاده", "اطلع الشهاده", "ازاي اخد الشهاده",
   // Meaning question about the certificate is a certificate ask.
@@ -894,6 +992,7 @@ const QUESTION_WORDS = {
   "التطبيق": "download", "البرنامج": "download",
   "app": "download", "اللينك": "download", "لينك": "download",
   "link": "download", "الرابط": "download", "رابط": "download",
+  "التبرع": "donate", "تبرع": "donate", "donate": "donate",
 };
 
 // The slash rule (user 4 Dec ~06:30): a command only counts WITH its
@@ -1111,6 +1210,16 @@ function matchFallback(normalized, tokens) {
     (joinedHasWord(joined, ["لينك", "رابط", "link", "lien", "links", "liens"]) &&
       joinedHasWord(joined, ["تحميل", "تطبيق", "برنامج", "app", "download", "telechargement", "herunterladen"]))
   ) return { id: "download" };
+  // 5b. donate — multi-word phrases only: a single-word phrase
+  // («تبرع») is a SUBSTRING of other bare words («متبرع» contains
+  // «تبرع»), and a bare word must stay a dictionary search — the
+  // exact bare forms are already handled by the whole-token check in
+  // matchFaqInner. Word+context needs a real context word too, so a
+  // bare «دعم» / «التبرعات» still falls through to the search.
+  if (
+    joinedHasPhrase(joined, DONATE_PHRASES.filter((phrase) => phrase.includes(" "))) ||
+    joinedWordContext(joined, DONATE_WORDS, DONATE_CONTEXT)
+  ) return { id: "donate", answer: FAQ_ANSWERS.donate };
   // 6. keyboard
   if (
     joinedHasPhrase(joined, KEYBOARD_PHRASES) ||
@@ -1161,6 +1270,17 @@ function matchFaqInner(text) {
   // it must NOT match any intent, not even through the typo fallback
   // below («getcode» holds both «code» and «get» as substrings).
   if (tokens.length === 1 && BARE_COMMAND_NAMES.has(tokens[0])) return null;
+
+  // Bare donate word («تبرع» / «التبرع» / «donate», 10 Dec 2026): the
+  // task list names these as triggers even bare — a bare word is
+  // otherwise a dictionary lookup, so this exact whole-token check
+  // runs before the single-word guardrail below. «متبرع» does not
+  // match (different word). A dictionary question («معني تبرع») has
+  // two tokens, so it never reaches this check — the meaning
+  // extraction below claims it first.
+  if (tokens.length === 1 && hasWord(tokens, DONATE_SINGLE_WORDS)) {
+    return { id: "donate", answer: FAQ_ANSWERS.donate };
+  }
 
   // --- Translate first: it can return null early (one word → dictionary).
   // A dictionary question wins over a translate verb that is not first
@@ -1296,6 +1416,18 @@ function matchFaqInner(text) {
       hasWord(tokens, ["تحميل", "تطبيق", "برنامج", "app", "download", "telechargement", "herunterladen"]))
   ) {
     return { id: "download" };
+  }
+
+  // --- 5b. donate (10 Dec 2026): the canonical donate text, one
+  // plain-text message. A bare «تبرع» / «donate» was already handled
+  // above (single-token check); here the phrases and word+context
+  // cover the multi-word asks. «i need support» (no dictionary word)
+  // must NOT match: «support» is phrase-only, never a trigger word.
+  if (
+    hasAnyPhrase(tokens, DONATE_PHRASES) ||
+    wordContextMatch(tokens, DONATE_WORDS, DONATE_CONTEXT)
+  ) {
+    return { id: "donate", answer: FAQ_ANSWERS.donate };
   }
 
   // --- 6. Coptic keyboard ---

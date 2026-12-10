@@ -1793,6 +1793,14 @@ async function sendLinksList(env, chatId) {
   await telegram(env, "sendMessage", { chat_id: chatId, text: LINKS_TEXT, disable_web_page_preview: true });
 }
 
+// /donate — طرق التبرع لدعم القاموس (10 ديسمبر 2026): DONATE_TEXT
+// (src/faq.js) حرفيًا كما كتبه المستخدم — إنستاباي + Ko-fi + تحويل
+// بنكي (Grey) — رسالة نصية واحدة، بلا صورة ولا أزرار. The FAQ donate
+// intent and the /donate command share this one canonical copy.
+async function sendDonate(env, chatId) {
+  await telegram(env, "sendMessage", { chat_id: chatId, text: DONATE_TEXT, disable_web_page_preview: true });
+}
+
 // ---- KHMI_NOFICATION watch (طلب المستخدم 27 نوفمبر 2026) ----
 // عند تسجيل جهاز جديد في تبويب KHMI_NOFICATION بورقة "coptic"، يبعت
 // البوت رسالة للأدمن. الفحص يشتغل من الـ cron كل 5 دقائق (scheduled)
@@ -2068,7 +2076,7 @@ function lazy(build) {
 import { audioUrl, audioVersion, prebuiltAudioUrl, fetchPrebuiltSpeech, isSingleWordOgg, NEURAL_VOICE_VERSION } from "./neural-voice.js";
 import { copticDateNow, alphabetText, letterStatsText, longestText, originsText, wordCountText, startsWithText, similarText, translateText, vocabText, startGuess, handleGuessReply } from "./features.js";
 import { transliterateNameToCoptic, copticNameReply } from "./coptic-name.js";
-import { matchFaq, normalizeFaqText, FAQ_CERT_LEVEL_TEXT, FAQ_LEARN_LEVEL_TEXT } from "./faq.js";
+import { matchFaq, normalizeFaqText, FAQ_CERT_LEVEL_TEXT, FAQ_LEARN_LEVEL_TEXT, DONATE_TEXT } from "./faq.js";
 import { parseEmojiOnly, resolveEmojiWord, emojiFallbackReply } from "./emoji-reply.js";
 import { formatTranslation, setReverseTarget } from "./translate.js";
 import { translationInLanguage, pickQuizV2Question, dailyQuizType, suggestSimilar, helpText, retentionText, opsText, levenshtein } from "./new-features.js";
@@ -4906,6 +4914,7 @@ async function buildCommandsHelpText(env, userId) {
     ["/links", "/links — روابط القاموس: التطبيق والموقع والبوتات"],
     ["/share", "/share — مشاركة إعلان النسخة الثانية"],
     ["/copticname", "/copticname — اكتب اسمك بالحروف القبطية"],
+    ["/donate", "/donate — تبرع لدعم القاموس"],
   ];
   const lines = [
     "📖 <b>القاموس القبطي الناطق — الأوامر</b>",
@@ -8306,6 +8315,15 @@ async function dispatchFaqIntent(env, message, userId, user, faq, ctx) {
     await sendLinksList(env, message.chat.id);
     return true;
   }
+  if (faq.id === "donate") {
+    // Donate intent (10 Dec 2026): the canonical donate text, one
+    // plain-text message — no media, no buttons. Answered here and
+    // re-asked for the name by the awaitingName gate, exactly like
+    // the other FAQ intents (the gate calls this dispatcher, then
+    // re-sends FIRST_TIME_TEXT and stays in the gate).
+    await sendDonate(env, message.chat.id);
+    return true;
+  }
   if (faq.id === "keyboard") {
     await openCopticKeyboard(env, message.chat.id, message.message_id);
     return true;
@@ -9831,6 +9849,15 @@ async function handleUpdate(update, env, ctx) {
   // /links — قائمة الروابط فقط، بلا إعلان ولا صورة (تصحيح المستخدم 4 ديسمبر ~07:23).
   if (text === "/links") {
     await sendLinksList(env, message.chat.id);
+    return;
+  }
+  // /donate — نص التبرع حرفيًا (10 ديسمبر 2026). Placed BEFORE the
+  // pro-user2 dispatch below, whose older generic /donate reply
+  // (src/pro-user2.js handlers.donate, no payment links) is now
+  // superseded by this canonical text — that handler is unreachable
+  // for /donate and is left untouched.
+  if (text === "/donate") {
+    await sendDonate(env, message.chat.id);
     return;
   }
   if (text === "/stopbroadcast") {
