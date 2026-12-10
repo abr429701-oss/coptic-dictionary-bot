@@ -1218,6 +1218,13 @@ test("learn-import: a failed oral photo does not break the lesson", async () => 
 test("learn-import: 9 removed commands no longer respond or list", async () => {
   const kvEnv = { ...env, USERS: fakeKv() };
   seedMenus(kvEnv);
+  // Fresh user id (5713), not 57: the per-user rate limit (30 msgs / 10s)
+  // buckets are module-level and shared across tests in this file, and
+  // user 57 already accumulates ~20 messages from the earlier tests in
+  // the same window — this test's own 11 then push it over 30, so the
+  // /pronounce turn is silently dropped with no reply at all (flaked 3
+  // consecutive CI runs on deploy 48551019984 while passing locally).
+  const USER = 5713;
   // The old command outputs must never appear again.
   const dead = [
     ["/theme light", /تم حفظ سمتك/u],
@@ -1231,19 +1238,19 @@ test("learn-import: 9 removed commands no longer respond or list", async () => {
     ["/etymology ⲁⲃⲃⲁ", /أصل الكلمة/u],
   ];
   for (const [text, re] of dead) {
-    const calls = await sayMsg(kvEnv, 57, text);
+    const calls = await sayMsg(kvEnv, USER, text);
     assert.ok(!messageTexts(calls).some((t) => re.test(t)), `${text} must not answer anymore`);
   }
   // The bot command list (setMyCommands on /start) must not contain them.
   const removed = ["theme", "transliterate", "copticnum", "deleteme", "largefont", "settings", "rate", "achievements", "etymology"];
-  let calls = await sayMsg(kvEnv, 57, "/start");
+  let calls = await sayMsg(kvEnv, USER, "/start");
   // /start fires ensureCommandMenu as a floating background task, so the
   // send races the assertion: in CI the background task can still be
   // pending when the wait below expires (3 consecutive deploy failures).
   // Call it directly and await it, so the send is in `calls` for sure;
   // the assertion itself stays strict, and the floating call (if it lands
   // first) just no-ops on the module-level cache.
-  await ensureCommandMenu(kvEnv, 57);
+  await ensureCommandMenu(kvEnv, USER);
   let setCommands = await waitForCall(calls, (c) => c.method === "setMyCommands" && !c.payload?.scope);
   assert.ok(setCommands, "user setMyCommands must be sent on /start");
   let names = (setCommands.payload?.commands ?? []).map((c) => c.command);
@@ -1264,7 +1271,7 @@ test("learn-import: 9 removed commands no longer respond or list", async () => {
   // consecutive CI runs of deploy 48118129769 (8 Dec 2026) while the
   // same test passes locally in ~70ms — under parallel CI load the
   // starved event loop needs more wall time, not a code change.
-  calls = await sayMsg(kvEnv, 57, "/pronounce ⲁⲃⲃⲁ");
+  calls = await sayMsg(kvEnv, USER, "/pronounce ⲁⲃⲃⲁ");
   const pronounceHit = await waitForCall(calls, (c) => c.method === "sendMessage" && /النقل الصوتي \(باللاتيني\)/u.test(String(c.payload?.text ?? "")), 15000);
   // DIAGNOSTIC (8 Dec 2026): the 15s poll expired on three consecutive CI
   // runs while the same test passes locally in ~70ms — show what the
