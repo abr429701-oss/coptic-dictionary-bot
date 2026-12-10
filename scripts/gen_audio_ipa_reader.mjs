@@ -1,11 +1,13 @@
 // Generate dictionary audio by using ipa-reader.com itself.
 // The site selects Amazon Polly anonymously, with VoiceId Miguel and IPA input.
 // No AWS account, AWS keys, or paid API credentials are needed in this workflow.
-// Words whose Coptic spelling contains ϣ (Shai) or ⲃ (Vida) are built with
-// VoiceId Salli [US English] instead (see IPA_VOICE_SALLI below).
+// Words whose Coptic spelling contains ϣ (Shai), ⲃ (Vida) or ϫ (Janja)
+// are built with VoiceId Salli [US English] instead (see IPA_VOICE_SALLI below).
 // Words whose Coptic spelling contains ϭ (Shima, including capital Ϭ)
 // are built with VoiceId Zeina [Arabic] instead (user 8 Dec 2026) —
 // Zeina wins when a word contains both ϭ and a Salli letter.
+// (119 ϫ-words also contain ϭ and stay Zeina under that rule — user 10 Dec 2026
+// ordered "any word containing ϫ" to Salli; the overlap is flagged for his call.)
 // Usage: node scripts/gen_audio_ipa_reader.mjs <outDir> [limit]
 
 import { createHash } from "node:crypto";
@@ -23,10 +25,11 @@ const run = promisify(execFile);
 const SITE = "https://ipa-reader.com/";
 const VOICE = process.env.IPA_VOICE ?? "Miguel";
 // Voice for words whose Coptic spelling contains ϣ (Shai), ⲃ (Vida,
-// including capital Ⲃ) or ⲥ (Sigma, including capital Ⲥ). Salli is the
+// including capital Ⲃ), ⲥ (Sigma, including capital Ⲥ) or ϫ (Janja,
+// including capital Ϫ). Salli is the
 // site's own default voice (US English, standard Polly engine).
 const SALLI_VOICE = process.env.IPA_VOICE_SALLI ?? "Salli";
-const SALLI_LETTERS = ["ϣ", "ⲃ", "Ⲃ", "ⲥ", "Ⲥ"];
+const SALLI_LETTERS = ["ϣ", "ⲃ", "Ⲃ", "ⲥ", "Ⲥ", "ϫ", "Ϫ"];
 // Voice for words whose Coptic spelling contains ϭ (Shima, including
 // capital Ϭ). Zeina [Arabic] (user 8 Dec 2026). Zeina wins over Salli:
 // a word with both ϭ and a Salli letter (320 of the 933 ϭ-words) is
@@ -111,7 +114,7 @@ for (const record of records) {
 }
 const jobs = [...jobsById.values()];
 const todo = jobs.slice(0, limit);
-console.log(`${todo.length} pending (of ${jobs.length}); site=${SITE}; voice=${VOICE}; salliVoice=${SALLI_VOICE} (words with ϣ, ⲃ or ⲥ); zeinaVoice=${ZEINA_VOICE} (words with ϭ, wins over Salli); slow=${RATE}; repeats=${REPEATS}; pause=${BREAK_MS}ms; workers=${WORKERS}`);
+console.log(`${todo.length} pending (of ${jobs.length}); site=${SITE}; voice=${VOICE}; salliVoice=${SALLI_VOICE} (words with ϣ, ⲃ, ⲥ or ϫ); zeinaVoice=${ZEINA_VOICE} (words with ϭ, wins over Salli); slow=${RATE}; repeats=${REPEATS}; pause=${BREAK_MS}ms; workers=${WORKERS}`);
 
 async function downloadFromReader(page, ipa, voice) {
   await page.goto(SITE, { waitUntil: "domcontentloaded", timeout: 60000 });
