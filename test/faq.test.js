@@ -156,10 +156,14 @@ test("donate: the task-list phrases (AR + EN) get the exact donate reply", () =>
   assert.equal(FAQ_ANSWERS.donate, DONATE_TEXT);
   assert.equal(
     DONATE_TEXT,
-    "يمكنك التبرع للقاموس القبطي الناطق عن طريق:\nhttps://abr429701-oss.github.io/coptic-dictionary-web/donate/",
+    "يمكنك التبرع للقاموس القبطي الناطق عن طريق:\nhttps://copticdictionry.neocities.org/donate",
     "the donate reply is exactly the two-line text, byte-for-byte",
   );
-  assert.equal([...DONATE_TEXT].length, 105, "the donate reply is 105 characters, one message");
+  // 88 = 43-char first line + newline + 44-char Neocities URL (the
+  // old Pages URL was 61 chars, not 62 — hence 88, not 87).
+  assert.equal([...DONATE_TEXT].length, 88, "the donate reply is 88 characters, one message");
+  assert.ok(DONATE_TEXT.includes("https://copticdictionry.neocities.org/donate"), "the donate reply links the Neocities donations page");
+  assert.ok(!DONATE_TEXT.includes("abr429701-oss.github.io"), "the donate reply no longer links the GitHub Pages copy");
   for (const forbidden of [
     "ipn.eg", "ko-fi", "Grey", "CLJU", "213669706217", "69450916",
     "101019644", "InstaPay", "إنستاباي", "PayPal", "بنك", "حساب",

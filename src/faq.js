@@ -136,7 +136,7 @@
 // details (InstaPay, Ko-fi, bank transfer) with copy buttons — the
 // bot itself sends no payment details at all.
 export const DONATE_TEXT = `يمكنك التبرع للقاموس القبطي الناطق عن طريق:
-https://abr429701-oss.github.io/coptic-dictionary-web/donate/`;
+https://copticdictionry.neocities.org/donate`;
 
 export const FAQ_ANSWERS = {
   translatePhrase: "الخاصية دي غير متاحة",
