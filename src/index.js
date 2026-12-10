@@ -1657,6 +1657,14 @@ const HELP_TEXT = `${BOT_TITLE}\n\nأهلًا بك في القاموس.\n\nاك�
 // /share — إعلان إطلاق النسخة الثانية (نص طويل + صورة البوستر).
 // النص حرفيًا كما كتبه المستخدم؛ الصورة مرفوعة على R2.
 const SHARE_POSTER_URL = "https://pub-e39b5be260724e0ea1bbf6a7db089987.r2.dev/poster-v10.jpg";
+
+// Welcome how-to voice note for brand-new users (10 Dec 2026): Egyptian
+// Arabic, ElevenLabs Sattar voice, 41.5s. Hosted on R2 under the stable key
+// `welcome-voice.ogg` in bucket `coptic-lessons` — v4 take 2 (172,721 bytes;
+// the dictionary name is pronounced «كيمي» / Kimi, not «خيمي» / Khimi).
+// A later take re-uploads to the same key with no code change. Local copy:
+// ~/workspace/welcome-voice/welcome-v4-take2.ogg (v3 takes are stale).
+export const WELCOME_VOICE_URL = "https://pub-e39b5be260724e0ea1bbf6a7db089987.r2.dev/welcome-voice.ogg";
 const SHARE_TEXT = `إطلاق النسخة الثانية من تطبيق القاموس القبطي الناطق Ⲭⲏⲙⲓ | Coptic Dictionary 😍🎉
 
 بعد إطلاق النسخة الأولى التجريبية، يُسعدنا أن نقدم لكم النسخة الثانية من القاموس القبطي الناطق Ⲭⲏⲙⲓ، بإصدار أكثر تطورًا وشمولًا، يضم حوالي 17,000 كلمة متنوعة، إلى جانب مجموعة كبيرة من المميزات والإضافات الجديدة التي تهدف إلى تسهيل تعلم اللغة القبطية والبحث في مفرداتها.
@@ -5539,6 +5547,12 @@ function patchRegisteredCache(userId, patch) {
   registeredCache.set(userId, { at: entry.at, user: { ...entry.user, ...patch } });
 }
 
+// Brand-new users in this update (see registerOnFirstContact): userId ->
+// timestamp of the DO's atomic creation. Consumed (deleted) once the
+// welcome voice is sent; kept on a send failure so the next message
+// retries. Pre-existing users never have an entry here.
+const brandNewUsers = new Map();
+
 async function registerOnFirstContact(env, message, userId, ctx) {
   if (isAdmin(env, userId) || (message.chat.type ?? "private") !== "private" || !env.USERS) return undefined;
   const from = message.from ?? {};
@@ -5550,6 +5564,15 @@ async function registerOnFirstContact(env, message, userId, ctx) {
   } catch (error) {
     console.error("Register failed", error instanceof Error ? error.message : "unknown error");
     return undefined;
+  }
+  // Brand-new user: the DO atomically created the record (created:true
+  // exactly once), so this is the user's very first message — remember it
+  // here so handleUpdate can send the welcome how-to voice before the
+  // normal flow. A pre-existing user (any record) never gets an entry and
+  // never gets the voice.
+  if (result?.created) {
+    if (brandNewUsers.size > 5000) brandNewUsers.clear();
+    brandNewUsers.set(String(userId), Date.now());
   }
   if (result?.created || result?.changed) {
     await inBackground(ctx, pushUsers(env, [userSheetRow(userId, result.user, from)]));
@@ -5572,6 +5595,59 @@ async function registerOnFirstContact(env, message, userId, ctx) {
   inBackground(ctx, pushUsers(env, [userSheetRow(userId, result.user)]).catch((e) => console.error("Auto-push user failed", e instanceof Error ? e.message : "unknown")));
   await notifyAdmins(env, joinNotice);
   return result.user;
+}
+
+// The welcome voice's Telegram file_id, memoized in isolate memory only
+// (like voiceFileIdCache): the first new user after a deploy sends the R2
+// URL and Telegram fetches it; later new users reuse the file_id. No DO
+// traffic — a new user's first message stays inside its DO budget.
+let welcomeVoiceFileId = null;
+export function resetWelcomeVoiceCache() { welcomeVoiceFileId = null; }
+
+// Sends the welcome how-to voice note as a Telegram voice message (OGG
+// Opus, like the word voice, but the audio comes from the public R2 URL
+// instead of an upload — same pattern as the share poster photo). Never
+// throws: a failed send is logged and the caller keeps the brand-new flag
+// so the next message retries.
+async function sendWelcomeVoice(env, chatId) {
+  try {
+    if (welcomeVoiceFileId) {
+      const cached = await telegram(env, "sendVoice", { chat_id: chatId, voice: welcomeVoiceFileId });
+      if (cached?.ok) return { ok: true };
+      welcomeVoiceFileId = null;
+    }
+    const result = await telegram(env, "sendVoice", { chat_id: chatId, voice: WELCOME_VOICE_URL });
+    if (result?.ok) {
+      const fileId = result.result?.voice?.file_id;
+      if (fileId) welcomeVoiceFileId = fileId;
+      return { ok: true };
+    }
+    console.error("Welcome voice failed", result?.description ?? "unknown error");
+    return { ok: false, reason: result?.description ?? "unknown error" };
+  } catch (error) {
+    console.error("Welcome voice failed", error instanceof Error ? error.message : "unknown error");
+    return { ok: false, reason: "threw" };
+  }
+}
+
+// Sends the welcome voice to a brand-new user, once, BEFORE the normal
+// flow (name prompt / /start welcome / FAQ / search). Returns the updated
+// user record when the voice was sent, so the caller keeps the
+// welcomeVoiceSent flag in its snapshot (later saveUser calls in this
+// update spread that snapshot); null when nothing was sent. The flag is
+// written only after a successful send; a failed send keeps the
+// brand-new entry so the next message retries. Once-only is guaranteed
+// by the DO's atomic register (created:true exactly once) plus this flag.
+async function maybeSendWelcomeVoice(env, chatId, userId, knownUser) {
+  if (!env.USERS || !brandNewUsers.has(String(userId))) return null;
+  const user = knownUser ?? (await getUser(env, userId));
+  if (!user || user.welcomeVoiceSent) { brandNewUsers.delete(String(userId)); return null; }
+  const sent = await sendWelcomeVoice(env, chatId);
+  if (!sent.ok) return null; // entry kept: retry on the next message
+  brandNewUsers.delete(String(userId));
+  const marked = { ...user, welcomeVoiceSent: true };
+  await saveUser(env, userId, marked);
+  return marked;
 }
 
 const BROADCAST_CONFIRM_MARKUP = {
@@ -8695,7 +8771,13 @@ async function handleUpdate(update, env, ctx) {
       return null;
     })
     : null;
-  const known = await registerPromise;
+  let known = await registerPromise;
+  // Brand-new user, very first message: the welcome how-to voice goes
+  // FIRST, before the name prompt / /start welcome / FAQ / search below.
+  // (Banned / lockdown / whitelist / maintenance early-returns above keep
+  // the brand-new entry, so the voice is sent on the first served message
+  // instead — never to a blocked user.)
+  known = (await maybeSendWelcomeVoice(env, message.chat.id, userId, known)) ?? known;
   if (text === "⌨️ الكيبورد القبطي" || text === "/keyboard" || text === "/kbd" || text === "/k") {
     await openCopticKeyboard(env, message.chat.id, message.message_id);
     return;

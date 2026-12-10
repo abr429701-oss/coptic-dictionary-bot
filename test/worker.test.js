@@ -460,6 +460,9 @@ test("recorded voice is sent as the original Telegram file instead of TTS", asyn
   const record = TEST_RECORD;
   assert.ok(record && Number.isInteger(record.id));
   kvEnv.USERS.store.set(`voiceid:${record.id}`, { fileId: "original-file-id" });
+  // Existing user: the word voice is what this test measures — a brand-new
+  // user would get the welcome how-to voice first (test/welcome-voice.test.js).
+  kvEnv.USERS.store.set("user:11", { name: "user 11" });
   await worker.fetch(updateRequest({ message: { text: TEST_QUERY, chat: { id: 11 }, from: { id: 11 } } }), kvEnv);
   const voice = calls.find((call) => call.url.endsWith("/sendVoice"));
   assert.ok(voice);
@@ -1351,6 +1354,9 @@ test("old row-number recordings are moved to the word's id and keep working afte
   assert.equal(kvEnv.USERS.store.get("voice:cursor"), undefined);
   const calls = [];
   fakeTelegramApi(calls);
+  // Existing user: the word voice is what this test measures — a brand-new
+  // user would get the welcome how-to voice first (test/welcome-voice.test.js).
+  kvEnv.USERS.store.set("user:12", { name: "user 12" });
   await worker.fetch(updateRequest({ message: { text: TEST_QUERY, chat: { id: 12 }, from: { id: 12 } } }), kvEnv);
   assert.equal(calls.find((call) => call.url.endsWith("/sendVoice"))?.payload.voice, "legacy-file");
 });
@@ -2062,6 +2068,9 @@ test("VOICE_CAPTION on: the result text and the voice go out as a single message
   const kvEnv = { ...env, VOICE_CAPTION: "on", USERS: fakeKv() };
   const target = records.find((item) => String(item.coptic ?? "").includes("ⲁⲃⲏⲧ"));
   kvEnv.USERS.store.set(`voiceid:${target.id}`, { fileId: "atomic-file-id" });
+  // Existing user: the word voice is what this test measures — a brand-new
+  // user would get the welcome how-to voice first (test/welcome-voice.test.js).
+  kvEnv.USERS.store.set("user:4242", { name: "user 4242" });
   await worker.fetch(updateRequest({ message: { text: "ⲁⲃⲏⲧ", chat: { id: 4242 }, from: { id: 4242 } } }), kvEnv);
   const voice = calls.find((call) => call.url.endsWith("/sendVoice"));
   assert.ok(voice, "the voice must be sent");
