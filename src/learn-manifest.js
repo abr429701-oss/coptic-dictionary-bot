@@ -22,7 +22,7 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1ZrWw4d-UUBGcWZyFiqc-pRQcWvQH3fE8",
+            "driveId": "1Igt5TcNypGT3j5uwf5o1vaLN1QlahMHN",
             "label": "🎬 فيديو الدرس"
           }
         ]
@@ -34,7 +34,7 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1c35DqxbMDhvdR52irXvrKjw6IGqym8i4",
+            "driveId": "1qChrOrPX7ZF5eTVT-rHVoVzFNph_sS2h",
             "label": "🎬 فيديو الدرس"
           }
         ]
@@ -46,13 +46,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1R7Hnl9cwwzgFKXnG63-B9_5i-qYAIjKC",
+            "driveId": "1e2GCgak3ARY8jkNYo_Ih8UsKvjp0d0-a",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1IxPinWPhnvEUtNypz6tDu1TKy2QIM1Ym",
+            "driveId": "1o6KXfp88ypp5Khm2MoLJSFJLeZQ9kKsz",
             "label": "🗣 الشفوي"
           },
           {
@@ -70,13 +70,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1sD5PziUQu-8EQEJQIM-Yg_TShQTNhcGx",
+            "driveId": "1FFNbLf_xjT2oHndPNO9zffr9aT-VIDnw",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1WZhG9eadkF5pf_WWx7TM7unb35_lMuuF",
+            "driveId": "1BGYrCdlG47YLF0CGM2As_WxG-vJafPZ8",
             "label": "🗣 الشفوي"
           },
           {
@@ -94,13 +94,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1zToorIL8_FdjZvlSOXXQUWl9ldkAp1rf",
+            "driveId": "1PBuQzJt1uuoq-3H0Qtsb-pbcc2VmVVgW",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1BtPTPPzpEwp41LiyMPjDbXmec_bGob3B",
+            "driveId": "1A_uQ6tU4PQf9gmFrGGMB3d86tDePRZUp",
             "label": "🗣 الشفوي"
           }
         ]
@@ -112,13 +112,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "12FrKVE54L-VELmZN1PY-hFlnEwSYgidT",
+            "driveId": "134PN8WIgwI23cSr4aCcWju8Lfy4dpt-Q",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1vbrEqVNH49reRCd2iD3X2x9fgC1BneJ_",
+            "driveId": "1W6aj_NSMqFym_BYQ1tD-eQ8gTqWlUgx6",
             "label": "🗣 الشفوي"
           },
           {
@@ -136,13 +136,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "175oSfd2DTmaB3vDk6BRHM_0laavwXX9I",
+            "driveId": "12g-fEuzfYlmTO2mS-DwbTi1i9tnw0gMb",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1nFtwmujSehluUVNFV-pywlieipUW1_O0",
+            "driveId": "1Agzx69S0ScSoXB-ApcmPGZtT3lMPxEmF",
             "label": "🗣 الشفوي"
           },
           {
@@ -160,13 +160,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1qUBGvPG7PWixodGdv9zPqgXB7pKUZEsw",
+            "driveId": "1S0SOngqAtAhxkvq8ARHy6wAoKKxKWNDd",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1ywVDo5GZC20I4cA1XJpJkd26Eth5w50z",
+            "driveId": "1XEB5ph72o4XDVk2uj8skxA-sZQvp2ty9",
             "label": "🗣 الشفوي"
           }
         ]
@@ -178,13 +178,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1IhVT0JgwgtaIMyLhzRKSDTpEgLWnRRVQ",
+            "driveId": "1GtqFGzuzTsU9W3WnOvoLf8w3RbVwjqwb",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1GBVWYH8c-QDF3VUZEkay0aF4gIqtYUtP",
+            "driveId": "1oKm5MKkMRHn3stGZDE_P9gXne1vabw50",
             "label": "🗣 الشفوي"
           },
           {
@@ -202,13 +202,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "156BMk1gPVvUoc6XYoI9MZSPvABisbWrh",
+            "driveId": "173uVbq2oJJ1SlcrXlRY0HIZxyoQhYdSF",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1MQWYyzPeJrP_saOpDndl_743H4XjjNmL",
+            "driveId": "1j0eJMiMplp0KlYLXCmYL-EuwuBPUn_Mr",
             "label": "🗣 الشفوي"
           },
           {
@@ -226,13 +226,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1QnCSfPzzQeLVo51WNOvQySWy7GqCW9oO",
+            "driveId": "1FEfv4rK8GP63eN_HKkZzFZoYyXa6w8v1",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1J7TptmL0eMnb_geNwnPjpkI300On-KMB",
+            "driveId": "1JSSoc1u4m1kFBz526EZNSOF27C6_-JP_",
             "label": "🗣 الشفوي"
           },
           {
@@ -250,13 +250,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1hCO6WXpIZ3jawx2TgFoYTPIGsBFNHVUI",
+            "driveId": "12tBob4hN4m9B8oawlpjvzgus33x2fYMR",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1ngCjTO1jAeVJEM-Fqltw34kEzplQuHi9",
+            "driveId": "1E4E0CjszdTsgXuXVQXKuwsZjgoRWJHLP",
             "label": "🗣 الشفوي"
           },
           {
@@ -274,13 +274,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1SbqpCZsH-cMM8J6Sphi0Me9yNT6of7mZ",
+            "driveId": "1wVF8QBP47in_fLTL26X3kTHtf0DU9dNG",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1Tk8ngqRTQx4LT_IugCSTpIvpZWS4v6Wi",
+            "driveId": "1lGxQ0dJrYy_VMMaJROpo4Glok5R9gVoS",
             "label": "🗣 الشفوي"
           },
           {
@@ -298,13 +298,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1_Pcv2WLo7UfOio5soHSI_F934kNCW_Bz",
+            "driveId": "1VhVexvSmYtjZHU1m7Luy4FQlTXvCqFIL",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1T1PTDs9TA3wsEXfaKWK7QPYT8hCCNtwI",
+            "driveId": "1XA8wIM8r_t3Vt9AcLq_gMHxt2D5EWLoV",
             "label": "🗣 الشفوي"
           }
         ]
@@ -316,13 +316,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1GARqzKLjWXU6Rnr2aVZHsMaUKgndxiB3",
+            "driveId": "1bshnsYJZzlTi6CU1g870DoCCO0t-EwqQ",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1I5WRb8EorgZd5yjmdevFCpHPhlR8zrqk",
+            "driveId": "1d5QBUbasZWh2WRdtt-3GQPFHBTSkna0x",
             "label": "🗣 الشفوي"
           }
         ]
@@ -334,13 +334,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1q5fP8_2sJ9eZ9CMCEiHc4sYImCQK3R40",
+            "driveId": "1waipazWYuUJUF0qIUsezinXzO4Rbfq_L",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1RhzmRmYAsLAA8BhgycQ-MfFrKQFdsPDL",
+            "driveId": "1xfj64Be-IcpUWHvnP0vItxOmGIlWgPFB",
             "label": "🗣 الشفوي"
           }
         ]
@@ -352,13 +352,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1TDrzvbFfBSkMz1zMyWhNHgjNLGz7DCks",
+            "driveId": "1RbmB12AJeI4799iqrLJssziKS7IVNwpl",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "oral",
             "kind": "photo",
-            "driveId": "1R_kzh3L6Hr52UU7USDJWDFHGNPUVzRWM",
+            "driveId": "1wDVUsB-RxAbeYjFWwl4i3XRHEEKjJFgv",
             "label": "🗣 الشفوي"
           }
         ]
@@ -376,13 +376,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1xBV4r1KF86WQDc3_I0qB8w7X7sd-w5gJ",
+            "driveId": "1VnLkDfWnfOJqZUy0-roA8-ivP9m7bRmx",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "summary",
             "kind": "photo",
-            "driveId": "1QTCVEqPfP-dgJC_nj6Y6WxuaRLpkwOYF",
+            "driveId": "1c6LBG4WskUohpQAFSNCsi_B08pAVv8oi",
             "label": "🖼 ملخص الدرس"
           }
         ]
@@ -394,13 +394,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1wfJwGx1ZMv_9A5Y8ta_BtTalxKJZA9AY",
+            "driveId": "1iQh5dVaePQFSBwpTTK1Sf05ceArD2W0A",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "summary",
             "kind": "photo",
-            "driveId": "16C9uL9J2P7TponJDKFrh2_rlb2-dWVsg",
+            "driveId": "1SbskOD0gIoVrlgUbc4QQmiYe8XP7o75A",
             "label": "🖼 ملخص الدرس"
           },
           {
@@ -418,13 +418,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1wpBCZ3kv3-ho2zWsKd23PGwunS4Yf8Sm",
+            "driveId": "1n4aPIe4TW8gc8w820c6z1onmK4uHG_6H",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "summary",
             "kind": "photo",
-            "driveId": "1DcZV-GQFKj8O4Vk4VXSdYbEtwmOrqxTu",
+            "driveId": "1Um3YuyPWxgiYvCTxgnYNZqhafFK9BUef",
             "label": "🖼 ملخص الدرس"
           },
           {
@@ -442,13 +442,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1wpJo_l7LfrorUJB1ZqMqjJdwjxtc9bVk",
+            "driveId": "1VIyBEq6cG-w9ZKe2kiPsR8DU2ZA8gh3M",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "summary",
             "kind": "photo",
-            "driveId": "1tQnzk7yVEytCXlH18L-VeKRroCpu1D-f",
+            "driveId": "1c18iyYPAhxSbTiiL7xo2ieHKhvwP8DOY",
             "label": "🖼 ملخص الدرس"
           },
           {
@@ -466,13 +466,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1wpq3IBloRiZxMjCodM-5dg6Po8dIIwkf",
+            "driveId": "1xDvYamCRh2yPxJPHxC0srAE4WQ1Tu4DG",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "summary",
             "kind": "photo",
-            "driveId": "1dpAxJQVMD3-yzFXDk5R1JvX4FSsruBkK",
+            "driveId": "175h3gXHMgQc4_CAP7OeWrDE5a7nZPne7",
             "label": "🖼 ملخص الدرس"
           }
         ]
@@ -484,13 +484,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1wrNmIR2ZgJQDB4GvK2SUQDv6hzcJYGyp",
+            "driveId": "12JR3sChA_zseEl5vnhteGpIxRgowM5Cb",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "summary",
             "kind": "photo",
-            "driveId": "1FMFeZaQS_HSG3xTHhCFmVsGlM1FalhS1",
+            "driveId": "1OchJXaPrMVNTOcO-KcogP7pt-jsjHNv-",
             "label": "🖼 ملخص الدرس"
           },
           {
@@ -514,13 +514,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1x0cSeF796PcaAXkyoV8ykSpfqksYURNE",
+            "driveId": "1gMtyQ5r3pbL5PCr4uS_v_x3XsPhGM96q",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "summary",
             "kind": "photo",
-            "driveId": "1Am86WnlekUrmma9BhT6JbRocYd_-YAw1",
+            "driveId": "1Y1xSsNpGowHnz5YE5Mu1AIQjHX8xLbk3",
             "label": "🖼 ملخص الدرس"
           }
         ]
@@ -532,13 +532,13 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1ywN1rRH6hZOqqkOUHI-gD0r74etKtadO",
+            "driveId": "1c1r7xa89Vf689n6yPCNXsrgoGtDhjOoK",
             "label": "🎬 فيديو الدرس"
           },
           {
             "key": "summary",
             "kind": "photo",
-            "driveId": "1uTTBUkjXb7eD8ZcT92lsBQlOsLgwdoDY",
+            "driveId": "1WYlgmcHAUFRcPUeFwxuypXBE1cRG2pyG",
             "label": "🖼 ملخص الدرس"
           },
           {
@@ -562,7 +562,7 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "1-i-VB6Nrd6GTowo7gBC7JO9lRhXCMtSV",
+            "driveId": "1yLPNkVyu2zimAwXZON4MOMLbaJVHMiM-",
             "label": "🎬 فيديو الدرس"
           }
         ]
@@ -574,7 +574,7 @@ export const LEARN_LEVELS = [
           {
             "key": "video",
             "kind": "video",
-            "driveId": "14svcapolBVRXPwxWcSY7_6jp6hb8QwWg",
+            "driveId": "1Bx8Rk_jBBLOEUgfC9fitd-AeQevTQ4RN",
             "label": "🎬 فيديو الدرس"
           }
         ]
