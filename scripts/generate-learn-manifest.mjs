@@ -32,42 +32,29 @@ import { fileURLToPath } from "node:url";
 export const LEARN_SHEET_ID = "1kZKjF2KDsGT0HslGSenN-pDTzx4FpX0QDPqX0ZOnriY";
 export const LEARN_SHEET_TAB = "learn";
 
-export function learnSheetCsvUrl(sheetId = LEARN_SHEET_ID, tab = LEARN_SHEET_TAB) {
-  return `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(tab)}`;
+export function learnSheetGvizUrl(sheetId = LEARN_SHEET_ID, tab = LEARN_SHEET_TAB) {
+  return `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(tab)}`;
 }
 
-// Parse a CSV response body into the plain `values` shape the builder
-// eats: an array of rows, each an array of cell strings. Minimal RFC-4180
-// parser (same approach as parseCertCsv in src/certificates.js): every
-// field is quoted, so commas and newlines inside values — Arabic lesson
-// names, Level-2 exercise texts — must not split fields or rows. Unlike
-// the old out:json fetch, CSV includes the header row; buildLearnLevels
-// detects and skips it.
-export function parseCsvRows(text) {
-  const body = String(text ?? "");
-  const rows = [];
-  let row = [];
-  let field = "";
-  let inQuotes = false;
-  for (let i = 0; i < body.length; i++) {
-    const ch = body[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (body[i + 1] === '"') { field += '"'; i++; }
-        else inQuotes = false;
-      } else field += ch;
-    } else if (ch === '"') inQuotes = true;
-    else if (ch === ",") { row.push(field); field = ""; }
-    else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && body[i + 1] === "\n") i++;
-      row.push(field);
-      field = "";
-      rows.push(row);
-      row = [];
-    } else field += ch;
+// Parse a gviz `out:json` response body into the plain `values` shape the
+// builder eats: an array of rows, each an array of cell strings. The gviz
+// envelope is `/*O_o*/\ngoogle.visualization.Query.setResponse({...});`.
+export function parseGvizResponse(text) {
+  const start = String(text ?? "").indexOf("{");
+  const end = String(text ?? "").lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("gviz response has no JSON body");
+  const payload = JSON.parse(String(text).slice(start, end + 1));
+  if (payload.status !== "ok") {
+    const detail = payload.errors?.map((e) => e.detailed_message ?? e.message ?? "").filter(Boolean).join("; ");
+    throw new Error(`gviz query failed: ${detail || payload.status}`);
   }
-  if (field !== "" || row.length) { row.push(field); rows.push(row); }
-  return rows.filter((r) => r.length > 1 || (r.length === 1 && r[0] !== ""));
+  const rows = payload.table?.rows ?? [];
+  return rows.map((row) =>
+    (row.c ?? []).map((cell) => {
+      if (cell == null || cell.v == null) return "";
+      return String(cell.v);
+    }),
+  );
 }
 
 export function driveIdFromUrl(url) {
@@ -93,12 +80,11 @@ function checkDrive(meta, id, expectedMime, where) {
 
 // Build the LEARN_LEVELS structure from plain `values` rows. Pure: the same
 // rows always build the same levels.
-// The header row exists in the CSV fetch and in a Sheets `values` response,
-// but NOT in every shape this builder has eaten (the old out:json fetch
-// returned data rows only). Blindly skipping the first row once dropped the
-// first LESSON (the intro video, 2026-11-13): detect the header instead —
-// it is the row whose level cell is not 1 or 2 and whose title cell names
-// the column.
+// The header row exists in a Sheets `values` response but NOT in a gviz
+// response (gviz puts the labels in table.cols and returns data rows only).
+// Blindly skipping the first row once dropped the first LESSON (the intro
+// video, 2026-11-13): detect the header instead — it is the row whose level
+// cell is not 1 or 2 and whose title cell names the column.
 export function buildLearnLevels(rows, meta = null) {
   const first = rows[0] ?? [];
   const hasHeader = !["1", "2"].includes(cell(first, 0)) && /اسم/.test(cell(first, 1));
@@ -205,14 +191,9 @@ async function main() {
     const sheet = JSON.parse(readFileSync(resolve(sheetPath), "utf8"));
     rows = sheet.values ?? [];
   } else {
-    const response = await fetch(learnSheetCsvUrl(), { signal: AbortSignal.timeout(30000) });
+    const response = await fetch(learnSheetGvizUrl(), { signal: AbortSignal.timeout(30000) });
     if (!response.ok) throw new Error(`Sheet fetch failed: HTTP ${response.status}`);
-    rows = parseCsvRows(await response.text());
-    // A sign-in/error page parses as CSV garbage with no lesson rows;
-    // refuse to overwrite the manifest with an empty one.
-    if (!rows.some((row) => ["1", "2"].includes(cell(row, 0)))) {
-      throw new Error("Sheet CSV has no lesson rows — refusing to write an empty manifest");
-    }
+    rows = parseGvizResponse(await response.text());
   }
   const levels = buildLearnLevels(rows, meta);
   const out = renderLearnManifest(levels);
