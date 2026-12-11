@@ -10848,12 +10848,13 @@ const LESSON_MEDIA_IDS = new Set(lessonMedia.ids);
 let updateChain = Promise.resolve();
 
 // Live code lookup (2026-11-13): the NAME attached to a code, read from the
-// live «تجميع الرقم الكودي» sheet (gviz CSV, cached 60s in the isolate).
+// live «تجميع الرقم الكودي» sheet (gviz CSV, cached 5 min in the isolate
+// since 11 Dec 2026 — user order: fewer sheet reads, less 429).
 // This is only the name source for the greeting — it must NEVER decide
 // exam eligibility (the sheet holds every registered student, so it would
 // let a student skip ahead to an exam they have not earned; the form's
 // own code list decides that — see /exam-pattern below).
-const CODE_SHEET_CACHE_TTL_MS = 60 * 1000;
+const CODE_SHEET_CACHE_TTL_MS = 5 * 60 * 1000;
 let codeSheetCache = null; // { fetchedAt, names: Map<code, name> }
 
 export function resetCodeSheetCache() {

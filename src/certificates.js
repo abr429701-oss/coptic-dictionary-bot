@@ -323,7 +323,8 @@ export async function checkCertCompletion(code, level) {
 // Certificate settings (the settings tab) change only when an admin edits
 // the Sheet, so they are cached briefly per isolate: one less gviz
 // subrequest per lookup. A failed fetch is never cached.
-const CERT_SETTINGS_TTL_MS = 60000;
+// 5 minutes since 11 Dec 2026 (user order: fewer sheet reads, less 429).
+const CERT_SETTINGS_TTL_MS = 5 * 60 * 1000;
 let certSettingsCache = { value: null, at: 0 };
 export function resetCertSettingsCache() { certSettingsCache = { value: null, at: 0 }; }
 async function certSettings() {
