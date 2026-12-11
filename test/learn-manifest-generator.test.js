@@ -4,6 +4,7 @@ import {
   LEARN_SHEET_ID,
   learnSheetGvizUrl,
   parseGvizResponse,
+  fetchLearnRows,
   driveIdFromUrl,
   buildLearnLevels,
   countLearnItems,
@@ -126,4 +127,35 @@ test("learn-manifest-generator: rendering is deterministic", () => {
   assert.equal(renderLearnManifest(levels), renderLearnManifest(levels));
   assert.ok(renderLearnManifest(levels).includes("export const LEARN_MANIFEST_VERSION = 1;"));
   assert.ok(renderLearnManifest(levels).includes('"id": "m_learn_l1_01"'));
+});
+
+test("learn-manifest-generator: sheet fetch retries through 429s", async () => {
+  // 11 Dec 2026: two sync cycles silently kept the old manifest because a
+  // single gviz 429 killed the fetch. fetchLearnRows must retry with
+  // backoff and only give up after all attempts.
+  const okBody = gviz([[1, "درس", "درس", "https://drive.google.com/file/d/V1/view", "", "", "", ""]]);
+  let calls = 0;
+  const sleeps = [];
+  const rows = await fetchLearnRows({
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls < 3) return { ok: false, status: 429, text: async () => "" };
+      return { ok: true, status: 200, text: async () => okBody };
+    },
+    sleepImpl: async (ms) => { sleeps.push(ms); },
+  });
+  assert.equal(calls, 3);
+  assert.deepEqual(sleeps, [20000, 40000]);
+  assert.equal(rows[0][1], "درس");
+
+  let failCalls = 0;
+  await assert.rejects(
+    fetchLearnRows({
+      fetchImpl: async () => { failCalls += 1; return { ok: false, status: 429, text: async () => "" }; },
+      sleepImpl: async () => {},
+      attempts: 4,
+    }),
+    /HTTP 429/,
+  );
+  assert.equal(failCalls, 4);
 });

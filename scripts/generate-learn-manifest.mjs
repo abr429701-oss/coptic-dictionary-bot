@@ -175,6 +175,29 @@ export const LEARN_LEVELS = ${JSON.stringify(levels, null, 2)};
 `;
 }
 
+// Google rate-limits gviz reads per IP (HTTP 429) in bursts; a single
+// refused fetch used to waste the whole 30-minute sync cycle (11 Dec 2026:
+// two consecutive cycles silently kept the old manifest). Retry a few
+// times with backoff before giving up — the next cycle is the last resort.
+export async function fetchLearnRows({
+  fetchImpl = fetch,
+  sleepImpl = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms)),
+  attempts = 4,
+} = {}) {
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const response = await fetchImpl(learnSheetGvizUrl(), { signal: AbortSignal.timeout(30000) });
+      if (!response.ok) throw new Error(`Sheet fetch failed: HTTP ${response.status}`);
+      return parseGvizResponse(await response.text());
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts) await sleepImpl(attempt * 20000);
+    }
+  }
+  throw lastError;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const fromIndex = args.indexOf("--from");
@@ -191,9 +214,7 @@ async function main() {
     const sheet = JSON.parse(readFileSync(resolve(sheetPath), "utf8"));
     rows = sheet.values ?? [];
   } else {
-    const response = await fetch(learnSheetGvizUrl(), { signal: AbortSignal.timeout(30000) });
-    if (!response.ok) throw new Error(`Sheet fetch failed: HTTP ${response.status}`);
-    rows = parseGvizResponse(await response.text());
+    rows = await fetchLearnRows();
   }
   const levels = buildLearnLevels(rows, meta);
   const out = renderLearnManifest(levels);
