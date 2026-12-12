@@ -1252,8 +1252,13 @@
       var link = q.link
         ? "<a class='fallback' href='" + esc(q.link) + "' target='_blank' rel='noopener'>اضغط هنا لإنشاء رقمك الكودي ←</a>"
         : "";
+      // Numeric keyboard only for code/phone/age questions; name,
+      // governorate, country and other text answers get a plain
+      // text keyboard.
+      var numeric = /كود|هاتف|موبايل|عمر|(?:^|\s)السن(?:\s|:|$)|(?:^|\s)سن(?:\s|:|$)/.test(q.title || "");
       return "<div class='qCard' data-q='" + q.entryId + "'>" + head +
-        "<input class='qText' type='text' data-entry='" + q.entryId + "' autocomplete='off' inputmode='numeric'>" + link + err + "</div>";
+        "<input class='qText' type='text' data-entry='" + q.entryId + "' autocomplete='off'" +
+        (numeric ? " inputmode='numeric'" : "") + ">" + link + err + "</div>";
     }
     if (q.type === 2) {
       var opts = (q.options || []).map(function (opt) {
