@@ -2046,12 +2046,10 @@
       finalCode = code; // keep the typed code in place if the check fails and the card re-renders
       checkBtn.disabled = true;
       checkBtn.textContent = "جارٍ التحقق…";
-      Promise.all([
-        ExamSubmit.fetchCertStatus(fetch, code, finalExam.level),
-        (finalPreloadQuestions || Promise.resolve()).then(function () { return true; }, function () { return false; }),
-        (finalPreloadCreds || Promise.resolve()).then(function () { return true; }, function () { return false; })
-      ]).then(function (results) {
-        var status = results[0];
+      // Gate waits only for the certificate-status check; the
+      // questions/credentials preloads keep loading in the
+      // background for the wizard steps that need them.
+      ExamSubmit.fetchCertStatus(fetch, code, finalExam.level).then(function (status) {
         var gate = ExamSubmit.evaluateFinalGate(status, finalExam.level);
         finalName = gate.name || "";
         if (gate.state === "solved") { showFinalSolved(gate); return; }
