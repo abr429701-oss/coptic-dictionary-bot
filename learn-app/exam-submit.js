@@ -28,6 +28,14 @@
     return "https://docs.google.com/forms/d/" + formId + "/viewform";
   }
 
+  // Submissions must carry the /edit form URL, exactly like Android
+  // (LearnCopticScreen mockItem examUrl). The script's submitExam
+  // routing (FormApp.openByUrl / form_destination) behaves
+  // differently for /viewform and final-exam rows did not land.
+  function examEditUrl(formId) {
+    return "https://docs.google.com/forms/d/" + formId + "/edit";
+  }
+
   // Live questions from ?action=getQuestions: [{id, title, type,
   // choices, correctValue, points}] where type is TEXT / CHOICE /
   // CHECKBOX. Map them onto the app's render shape (type 0 = text,
@@ -323,6 +331,7 @@
   return {
     LEARN_SCRIPT_URL: LEARN_SCRIPT_URL,
     examViewformUrl: examViewformUrl,
+    examEditUrl: examEditUrl,
     mapScriptQuestions: mapScriptQuestions,
     computeLocalScore: computeLocalScore,
     buildExamSubmission: buildExamSubmission,

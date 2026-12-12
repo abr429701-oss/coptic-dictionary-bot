@@ -1901,7 +1901,7 @@
     var score = ExamSubmit.computeLocalScore(examQuestions, answersByTitle);
     var submission = ExamSubmit.buildExamSubmission({
       code: codeAnswer,
-      examUrl: ExamSubmit.examViewformUrl(examForm.formId),
+      examUrl: ExamSubmit.examEditUrl(examForm.formId),
       answers: answers,
       localScoreText: score.text,
       level: examLevel,
@@ -2304,7 +2304,7 @@
     btn.textContent = "جارٍ الإرسال…";
     var submission = ExamSubmit.buildExamSubmission({
       code: finalCode,
-      examUrl: ExamSubmit.examViewformUrl(finalExam.formId),
+      examUrl: ExamSubmit.examEditUrl(finalExam.formId),
       answers: answers,
       localScoreText: score.text,
       level: finalExam.level,
