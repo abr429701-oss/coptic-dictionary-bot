@@ -404,6 +404,8 @@
   var finalAnswers = {}; // answers by title, harvested step by step
   var finalPhotoData = null; // raw base64 of the optional personal photo (no data-URL prefix)
   var finalGateError = ""; // last gate error, shown in the gate card
+  var finalPreloadQuestions = null; // promise, started when the gate opens
+  var finalPreloadCreds = null; // promise, started when the gate opens
 
   // Oral quiz (2026-11-30): same quiz as the bots, in the app. The code
   // is verified once per session (via /checkcode) and kept only in
@@ -1986,6 +1988,12 @@
     finalQuestions = null;
     finalSplit = null;
     finalGateError = "";
+    // Preload in parallel while the student types the code: questions
+    // and credentials no longer wait behind the gate check.
+    finalPreloadQuestions = ExamSubmit.fetchExamQuestions(fetch, fin.formId);
+    finalPreloadQuestions.catch(function () {});
+    finalPreloadCreds = ExamSubmit.fetchFinalExamCredentials(fetch, fin.level);
+    finalPreloadCreds.catch(function () {});
     syncHash({ kind: "final", level: levelNum });
     renderFinalGate();
   }
@@ -2033,7 +2041,12 @@
       finalCode = code; // keep the typed code in place if the check fails and the card re-renders
       checkBtn.disabled = true;
       checkBtn.textContent = "جارٍ التحقق…";
-      ExamSubmit.fetchCertStatus(fetch, code, finalExam.level).then(function (status) {
+      Promise.all([
+        ExamSubmit.fetchCertStatus(fetch, code, finalExam.level),
+        (finalPreloadQuestions || Promise.resolve()).then(function () { return true; }, function () { return false; }),
+        (finalPreloadCreds || Promise.resolve()).then(function () { return true; }, function () { return false; })
+      ]).then(function (results) {
+        var status = results[0];
         var gate = ExamSubmit.evaluateFinalGate(status, finalExam.level);
         finalName = gate.name || "";
         if (gate.state === "solved") { showFinalSolved(gate); return; }
@@ -2093,7 +2106,7 @@
     current = "final";
     titleEl.textContent = finalExam.title;
     view.innerHTML = "<div class='loader'>جارٍ تحميل الامتحان النهائي…</div>";
-    ExamSubmit.fetchExamQuestions(fetch, finalExam.formId).then(function (scriptQuestions) {
+    (finalPreloadQuestions || ExamSubmit.fetchExamQuestions(fetch, finalExam.formId)).then(function (scriptQuestions) {
       finalQuestions = ExamSubmit.mapScriptQuestions(scriptQuestions, []);
       finalSplit = ExamSubmit.splitFinalExamQuestions(finalQuestions);
       if (!finalSplit.step1.length || !finalSplit.step3.length) throw new Error("final form shape");
@@ -2103,7 +2116,7 @@
         "<p class='muted'>⚠️ الامتحان غير متاح حاليًا — اتأكد من النت وحاول تاني.</p>" +
         "<button class='examBtn' type='button' id='finalRetry'>حاول تاني</button>" +
         "<button class='getCodeBtn' type='button' id='finalBackLevel'>رجوع للمستوى</button></div>";
-      document.getElementById("finalRetry").addEventListener("click", startFinalWizard);
+      document.getElementById("finalRetry").addEventListener("click", function () { finalPreloadQuestions = null; startFinalWizard(); });
       document.getElementById("finalBackLevel").addEventListener("click", function () { showLevel(finalLevelIndex); });
     });
   }
@@ -2243,7 +2256,7 @@
     var btn = document.getElementById("finalNext");
     btn.disabled = true;
     btn.textContent = "جارٍ التحقق…";
-    ExamSubmit.fetchFinalExamCredentials(fetch, finalExam.level).then(function (creds) {
+    (finalPreloadCreds || ExamSubmit.fetchFinalExamCredentials(fetch, finalExam.level)).then(function (creds) {
       var verdict = ExamSubmit.verifyFinalCredentials(creds, code, pass);
       if (verdict.ok) {
         finalCode = code;
@@ -2257,6 +2270,7 @@
       btn.textContent = "تحقق";
       errEl.scrollIntoView({ block: "center" });
     }).catch(function () {
+      finalPreloadCreds = null;
       errEl.textContent = "تعذّر التحقق دلوقتي — اتأكد من النت وحاول تاني.";
       errEl.style.display = "block";
       btn.disabled = false;
