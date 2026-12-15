@@ -4216,17 +4216,29 @@ export class UserStore {
       };
       let result;
       try {
-        result = await telegram(env, "copyMessage", {
-          chat_id: id,
-          from_chat_id: job.fromChat,
-          message_id: job.messageId,
-        });
-        // copyMessage handles almost every Telegram message type. Re-create a native poll
-        // only when Telegram rejects the copy (for example, a quiz poll whose answer key
-        // cannot be copied). The poll is fresh for each recipient; previous votes cannot
-        // be transferred by the Bot API.
-        if (!result?.ok && result?.error_code !== 429 && result?.error_code === 400 && job.poll) {
+        if (job.surveyId && job.poll) {
+          // Survey broadcast: a fresh native poll per recipient (never a
+          // copy), so percentages show live in each student's poll and
+          // poll_answer can be tallied. Record poll_id -> survey and the
+          // message id (for /pollclose) on success.
           result = await telegram(env, "sendPoll", { chat_id: id, ...job.poll });
+          if (result?.ok && result.result?.poll?.id) {
+            await storage.put(`survey:poll:${result.result.poll.id}`, job.surveyId);
+            await storage.put(`survey:msg:${job.surveyId}:${id}`, result.result.message_id);
+          }
+        } else {
+          result = await telegram(env, "copyMessage", {
+            chat_id: id,
+            from_chat_id: job.fromChat,
+            message_id: job.messageId,
+          });
+          // copyMessage handles almost every Telegram message type. Re-create a native poll
+          // only when Telegram rejects the copy (for example, a quiz poll whose answer key
+          // cannot be copied). The poll is fresh for each recipient; previous votes cannot
+          // be transferred by the Bot API.
+          if (!result?.ok && result?.error_code !== 429 && result?.error_code === 400 && job.poll) {
+            result = await telegram(env, "sendPoll", { chat_id: id, ...job.poll });
+          }
         }
       } catch (error) {
         // Persist the successful prefix and retry transient network errors with backoff.
@@ -4392,7 +4404,7 @@ export class UserStore {
 
   async fetch(request) {
     const body = await request.json();
-    const { op, key, value, userId, input, kb, exclude, fromChat, messageId, poll, id, fileId, drive, limit, profile, cursor, language, ids, detail } = body;
+    const { op, key, value, userId, input, kb, exclude, fromChat, messageId, poll, surveyId, id, fileId, drive, limit, profile, cursor, language, ids, detail } = body;
     const storage = this.state.storage;
     if (op === "get") return Response.json({ value: (await storage.get(key)) ?? null });
     if (op === "pollStats") {
@@ -4793,12 +4805,35 @@ export class UserStore {
       }
       return Response.json({ pending, pendingTotal, total: voiced.size, uploaded: voiced.size - pendingTotal });
     }
+    if (op === "surveyVote") {
+      // One vote per user per survey: put overwrites (re-vote), a null
+      // option (retracted vote) deletes.
+      const voteKey = `survey:vote:${key}:${userId}`;
+      if (value == null) await storage.delete(voteKey);
+      else await storage.put(voteKey, value);
+      return Response.json({ ok: true });
+    }
+    if (op === "surveyResults") {
+      const votes = await storage.list({ prefix: `survey:vote:${key}:` });
+      const counts = [];
+      for (const option of votes.values()) {
+        if (Number.isInteger(option) && option >= 0) counts[option] = (counts[option] ?? 0) + 1;
+      }
+      for (let i = 0; i < counts.length; i += 1) counts[i] ??= 0;
+      return Response.json({ counts, voters: votes.size });
+    }
+    if (op === "surveyMessages") {
+      const prefix = `survey:msg:${key}:`;
+      const sent = await storage.list({ prefix });
+      const messages = [...sent].map(([k, messageId]) => ({ userId: k.slice(prefix.length), messageId }));
+      return Response.json({ messages });
+    }
     if (op === "bcstart") {
       if (await storage.get("broadcast")) return Response.json({ busy: true });
       const queue = await this.recipients(exclude);
       if (!queue.length) return Response.json({ started: false, total: 0 });
       await storage.put("broadcast", {
-        queue, total: queue.length, sent: 0, failed: 0, blocked: 0, fromChat, messageId, poll, adminChat: fromChat,
+        queue, total: queue.length, sent: 0, failed: 0, blocked: 0, fromChat, messageId, poll, surveyId: surveyId ?? null, adminChat: fromChat,
       });
       await storage.setAlarm(Date.now() + 100);
       return Response.json({ started: true, total: queue.length });
@@ -6057,6 +6092,213 @@ async function handleBroadcastCallback(env, callback) {
   if (started.busy) await edit("⏳ يوجد إرسال جماعي جارٍ بالفعل.");
   else if (!started.started) await edit("لا يوجد مستخدمون لإرسال الرسالة إليهم.");
   else await edit(`🚀 بدأ الإرسال إلى ${started.total.toLocaleString("en-US")} مستخدم. سأرسل لك تقريرًا عند الانتهاء.`);
+}
+
+
+// ---- Surveys / polls (استبيانات, admin, Telegram only, 2026-12-15) ----
+// /poll creates a survey, previewed to the admin and confirmed with a
+// typed «نعم» (no inline buttons), then sent to every user as a native
+// Telegram poll through the existing broadcast job, so each student sees
+// live percentages in the poll itself right after voting. The poll is
+// NON-anonymous: Telegram only reports poll_answer (with the voter) for
+// non-anonymous polls, which is how votes are tallied here. One vote per
+// user per survey; re-voting updates it, retracting deletes it.
+// Storage: survey:active (current survey), survey:poll:<pollId> ->
+// surveyId (each recipient gets a distinct poll), survey:vote:<id>:<uid>
+// -> option index, survey:msg:<id>:<uid> -> message_id (for /pollclose).
+const SURVEY_ACTIVE_KEY = "survey:active";
+const SURVEY_MAX_OPTIONS = 10;
+
+export function parseSurveyInline(arg) {
+  const parts = String(arg ?? "").split("|").map((x) => x.trim()).filter(Boolean);
+  if (parts.length < 3) return null;
+  return { question: parts[0], options: parts.slice(1) };
+}
+export function validateSurvey(question, options) {
+  const q = String(question ?? "").trim();
+  const opts = (Array.isArray(options) ? options : []).map((o) => String(o ?? "").trim()).filter(Boolean);
+  if (!q) return { ok: false, error: "❌ السؤال فاضي. اكتب سؤال الاستبيان." };
+  if (q.length > 300) return { ok: false, error: "❌ السؤال طويل أوي (أقصى حاجة 300 حرف)." };
+  if (opts.length < 2) return { ok: false, error: "❌ لازم اختيارين على الأقل، كل اختيار في سطر." };
+  if (opts.length > SURVEY_MAX_OPTIONS) return { ok: false, error: `❌ أقصى حاجة ${SURVEY_MAX_OPTIONS} اختيارات.` };
+  if (opts.some((o) => o.length > 100)) return { ok: false, error: "❌ كل اختيار أقصاه 100 حرف." };
+  return { ok: true, question: q, options: opts };
+}
+export function surveyResultsText(survey, counts) {
+  const total = counts.reduce((a, b) => a + b, 0);
+  const lines = survey.options.map((opt, i) => {
+    const n = counts[i] ?? 0;
+    const pct = total ? Math.round((n / total) * 100) : 0;
+    return `${i + 1}. ${opt} — ${n.toLocaleString("en-US")} (${pct}%)`;
+  });
+  return [
+    `📊 نتائج الاستبيان${survey.closed ? " (مقفول)" : ""}`,
+    `❓ ${survey.question}`,
+    ...lines,
+    `👥 إجمالي المصوّتين: ${total.toLocaleString("en-US")}`,
+  ].join("\n");
+}
+async function activeSurvey(env) {
+  const v = ((await storeCall(env, { op: "get", key: SURVEY_ACTIVE_KEY })).value) ?? null;
+  return v && typeof v === "object" && v.id ? v : null;
+}
+async function surveyPreview(env, chatId, userId, user, question, options) {
+  const exclude = [...adminIds(env), ...(await optOutList(env))];
+  const { count } = await storeCall(env, { op: "bccount", exclude });
+  await saveUser(env, userId, { ...user, surveyFlow: { step: "confirm", question, options } });
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      "📊 معاينة الاستبيان:",
+      `❓ ${question}`,
+      ...options.map((o, i) => `${i + 1}. ${o}`),
+      "",
+      `سيتم إرساله إلى ${Number(count ?? 0).toLocaleString("en-US")} مستخدم كاستبيان تيليجرام، والنسب تظهر للطالب لحظيًا بعد التصويت.`,
+      "اكتب «نعم» للإرسال، أو /cancel للإلغاء.",
+    ].join("\n"),
+  });
+}
+async function beginSurvey(env, chatId, userId, user, arg) {
+  const status = await storeCall(env, { op: "bcstatus" });
+  if (status.running) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: `⏳ يوجد إرسال جماعي جارٍ الآن: وصل ${status.sent} من ${status.total}. انتظر اكتماله أولًا.` });
+    return;
+  }
+  const inline = parseSurveyInline(arg);
+  if (inline) {
+    const v = validateSurvey(inline.question, inline.options);
+    if (!v.ok) { await telegram(env, "sendMessage", { chat_id: chatId, text: v.error }); return; }
+    await surveyPreview(env, chatId, userId, user, v.question, v.options);
+    return;
+  }
+  await saveUser(env, userId, { ...user, surveyFlow: { step: "question" } });
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: "📊 إنشاء استبيان جديد.\nاكتب سؤال الاستبيان دلوقتي.\n(أو في مرة واحدة: /poll السؤال | اختيار 1 | اختيار 2)\nلإلغاء العملية أرسل /cancel",
+  });
+}
+// Returns true when the admin's text was consumed by the survey flow.
+async function handleSurveyFlowText(env, message, userId, user, text) {
+  const flow = user?.surveyFlow;
+  if (!flow) return false;
+  const chatId = message.chat.id;
+  if (flow.step === "question") {
+    if (!text || text.startsWith("/")) return false;
+    const v = validateSurvey(text, ["أ", "ب"]);
+    if (!v.ok) { await telegram(env, "sendMessage", { chat_id: chatId, text: v.error }); return true; }
+    await saveUser(env, userId, { ...user, surveyFlow: { step: "options", question: v.question } });
+    await telegram(env, "sendMessage", { chat_id: chatId, text: `❓ ${v.question}\n\nاكتب الاختيارات دلوقتي، كل اختيار في سطر (من 2 إلى ${SURVEY_MAX_OPTIONS}).\nلإلغاء العملية أرسل /cancel` });
+    return true;
+  }
+  if (flow.step === "options") {
+    if (!text || text.startsWith("/")) return false;
+    const options = text.split(/\r?\n/u).map((o) => o.replace(/^\s*\d+\s*[.)-]\s*/u, "").trim()).filter(Boolean);
+    const v = validateSurvey(flow.question, options);
+    if (!v.ok) { await telegram(env, "sendMessage", { chat_id: chatId, text: `${v.error}\nاكتب الاختيارات تاني، كل اختيار في سطر.` }); return true; }
+    await surveyPreview(env, chatId, userId, user, v.question, v.options);
+    return true;
+  }
+  if (flow.step === "confirm") {
+    if (text === "نعم" || text === "ايوه" || text === "أيوه" || text === "yes") {
+      await saveUser(env, userId, { ...user, surveyFlow: undefined });
+      await startSurvey(env, chatId, userId, flow.question, flow.options);
+      return true;
+    }
+    if (text === "لا" || text === "لأ" || text === "no") {
+      await saveUser(env, userId, { ...user, surveyFlow: undefined });
+      await telegram(env, "sendMessage", { chat_id: chatId, text: "تم إلغاء الاستبيان." });
+      return true;
+    }
+    if (!text.startsWith("/")) {
+      await telegram(env, "sendMessage", { chat_id: chatId, text: "اكتب «نعم» لإرسال الاستبيان، أو /cancel للإلغاء." });
+      return true;
+    }
+  }
+  return false;
+}
+async function startSurvey(env, chatId, userId, question, options) {
+  const survey = {
+    id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    question, options, closed: false, createdAt: Date.now(), createdBy: String(userId),
+  };
+  await storeCall(env, { op: "put", key: SURVEY_ACTIVE_KEY, value: survey });
+  const started = await storeCall(env, {
+    op: "bcstart",
+    exclude: [...adminIds(env), ...(await optOutList(env))],
+    fromChat: chatId,
+    messageId: null,
+    surveyId: survey.id,
+    poll: {
+      question,
+      options: options.map((text) => ({ text })),
+      is_anonymous: false,
+      type: "regular",
+      allows_multiple_answers: false,
+      allows_revoting: true,
+    },
+  });
+  if (started.busy) {
+    await storeCall(env, { op: "put", key: SURVEY_ACTIVE_KEY, value: { ...survey, closed: true } });
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "⏳ يوجد إرسال جماعي جارٍ بالفعل، فما اتبعتش الاستبيان. جرّب تاني بعد ما يخلص." });
+  } else if (!started.started) {
+    await storeCall(env, { op: "put", key: SURVEY_ACTIVE_KEY, value: { ...survey, closed: true } });
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "لا يوجد مستخدمون لإرسال الاستبيان إليهم." });
+  } else {
+    await telegram(env, "sendMessage", {
+      chat_id: chatId,
+      text: `🚀 بدأ إرسال الاستبيان إلى ${started.total.toLocaleString("en-US")} مستخدم.\n📊 النتائج لحظيًا: /pollresults\n🔒 للقفل: /pollclose`,
+    });
+  }
+}
+async function sendSurveyResults(env, chatId) {
+  const survey = await activeSurvey(env);
+  if (!survey) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "📊 لا يوجد استبيان بعد.\nلإنشاء استبيان: /poll" });
+    return;
+  }
+  const { counts } = await storeCall(env, { op: "surveyResults", key: survey.id });
+  await telegram(env, "sendMessage", { chat_id: chatId, text: surveyResultsText(survey, Array.isArray(counts) ? counts : []) });
+}
+async function closeSurvey(env, chatId, ctx) {
+  const survey = await activeSurvey(env);
+  if (!survey) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "📊 لا يوجد استبيان لقَفله.\nلإنشاء استبيان: /poll" });
+    return;
+  }
+  if (survey.closed) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "🔒 الاستبيان مقفول أصلًا.\n📊 النتائج: /pollresults" });
+    return;
+  }
+  const closed = { ...survey, closed: true, closedAt: Date.now() };
+  await storeCall(env, { op: "put", key: SURVEY_ACTIVE_KEY, value: closed });
+  const { counts } = await storeCall(env, { op: "surveyResults", key: survey.id });
+  await telegram(env, "sendMessage", { chat_id: chatId, text: `🔒 تم قفل الاستبيان.\n\n${surveyResultsText(closed, Array.isArray(counts) ? counts : [])}` });
+  // Stop every recipient's poll so no further votes can be cast. Chunked
+  // in the background: a large survey means many stopPoll calls.
+  const stopAll = (async () => {
+    const { messages } = await storeCall(env, { op: "surveyMessages", key: survey.id });
+    const list = Array.isArray(messages) ? messages : [];
+    for (let i = 0; i < list.length; i += 20) {
+      await Promise.all(list.slice(i, i + 20).map((m) =>
+        telegram(env, "stopPoll", { chat_id: m.userId, message_id: m.messageId }).catch(() => null)));
+    }
+  })();
+  await inBackground(ctx, stopAll);
+}
+// A survey vote arrives as poll_answer. Returns true when it belonged to
+// a survey (so the oral quiz never sees it).
+async function handleSurveyPollAnswer(env, pollAnswer) {
+  const userId = pollAnswer?.user?.id;
+  const pollId = pollAnswer?.poll_id;
+  if (!userId || !pollId) return false;
+  const surveyId = ((await storeCall(env, { op: "get", key: `survey:poll:${pollId}` })).value) ?? null;
+  if (!surveyId) return false;
+  const survey = await activeSurvey(env);
+  if (!survey || survey.id !== surveyId || survey.closed) return true;
+  const chosen = Array.isArray(pollAnswer.option_ids) ? pollAnswer.option_ids[0] : undefined;
+  const option = Number.isInteger(chosen) && chosen >= 0 && chosen < survey.options.length ? chosen : null;
+  await storeCall(env, { op: "surveyVote", key: surveyId, userId, value: option });
+  return true;
 }
 
 // ---- Daily request counter (compare with the free plan's 100,000 requests/day) ----
@@ -7925,6 +8167,9 @@ const EXTRA_BOT_COMMANDS = [
   { command: "optout", description: "إحصاء خيار الخروج من البث" },
   { command: "optoutstats", description: "تفاصيل إحصاءات الخروج من البث" },
   { command: "pin", description: "تثبيت رسالة" },
+  { command: "poll", description: "إنشاء استبيان وإرساله للمستخدمين" },
+  { command: "pollclose", description: "قفل الاستبيان الحالي" },
+  { command: "pollresults", description: "نتائج الاستبيان لحظيًا" },
   { command: "pinhere", description: "تثبيت الرسالة المردود عليها" },
   { command: "purge", description: "حذف المستخدمين الخاملين" },
   { command: "ratelimit", description: "حد معدل الطلبات" },
@@ -8061,7 +8306,7 @@ const ALL_COMMANDS_CATEGORIES = [
   { id: "drive", title: "☁️ Drive والمزامنة", commands: ["drive", "syncdrive", "syncusers", "syncall", "synccancel", "syncreset", "syncstatus", "synctest", "syncwatch", "importusers", "importsheet", "importlearn", "setdrive", "setarchive", "resync"] },
   { id: "users", title: "👥 المستخدمون", commands: ["users", "userlookup", "userinfo", "userfind", "userhistory", "userdelete", "usernote", "usernotes", "ban", "unban", "banlist", "tempban", "warn", "warns", "resetwarns", "inactive", "purge", "resetuser", "setpoints", "addpoints", "leaderboard", "points", "purgeinactive", "blockedusers"] },
   { id: "dict", title: "📖 القاموس", commands: ["dicthealth", "wordsearch", "wordinfo", "translate", "similar", "startswith", "longest", "letterstats", "alphabet", "copticdate", "origins", "vocab", "duplicates", "findempty", "gapfill", "wordaudit", "exportcsv", "exportfull", "export", "backup", "backupauto", "dictversion", "sheetdiff", "deleteword", "bulkadd", "bulkedit", "randomword", "integrity", "dups", "emptymeaning"] },
-  { id: "broadcast", title: "📢 البث والإرسال", commands: ["broadcast", "startbroadcast", "stopbroadcast", "bcpause", "bcresume", "bccancel", "bcspeed", "testbroadcast", "broadcaststats", "targeted", "segment", "templateslib", "tplsave", "tplsend", "announce", "maintadv", "maintadvstatus", "maintadvcancel", "massdm", "msg", "schedule", "schedules", "unschedule", "autoreply", "optout", "optoutstats", "addevent", "events", "delevent"] },
+  { id: "broadcast", title: "📢 البث والإرسال", commands: ["broadcast", "poll", "pollresults", "pollclose", "startbroadcast", "stopbroadcast", "bcpause", "bcresume", "bccancel", "bcspeed", "testbroadcast", "broadcaststats", "targeted", "segment", "templateslib", "tplsave", "tplsend", "announce", "maintadv", "maintadvstatus", "maintadvcancel", "massdm", "msg", "schedule", "schedules", "unschedule", "autoreply", "optout", "optoutstats", "addevent", "events", "delevent"] },
   { id: "system", title: "⚙️ أدوات النظام", commands: ["health", "healthcheck", "uptime", "botinfo", "sessionlist", "kill", "resetsessions", "clearcache", "cacheinfo", "limits", "slowmode", "maintenance", "setmaintmsg", "setbanmsg", "feature", "errors", "auditlog", "adminaudit", "securitylog", "setcommands", "setbotname", "setbotabout", "setbotdescription", "setshortdesc", "setlang", "setmenubutton", "setwod", "setwodtest", "note", "alias", "motd", "rules", "searchlimit", "usagealert", "recover", "recoverusers", "apikey", "whereami", "snapshot", "preview", "logchannel", "ping", "debug"] },
   { id: "advanced", title: "🔧 أدوات متقدمة", commands: ["exportaudit", "exporterrors", "exportmisses", "exportbans", "exportsecurity", "exportsearch", "resetstats", "newhelp", "a2help", "proadmin", "prohelp", "apanel", "strings", "setstring", "resetstring", "cleanup", "maintplan", "teamnote", "teamnotes", "teamassign", "teamdone", "rollout", "rolloutallow", "rolloutdeny", "rollouts", "selfcheck", "configexport", "webhook", "envcheck", "dostat", "bottest"] },
   { id: "learn", title: "🎓 التعلم والاختبارات", commands: ["quiz", "quiz2", "quizstats", "dailyquiz", "streak", "hangman", "guess", "daily", "wod", "wordoftheday", "fav", "favorites", "myfav", "mywords", "removefav", "mystats", "recent", "gamify", "badges", "exportanki", "examples", "compare", "cert1", "cert2", "getcode"] },
@@ -8733,6 +8978,7 @@ async function handleUpdate(update, env, ctx) {
   // Oral quiz: a quiz-poll vote arrives as poll_answer (no message). Only
   // the quiz consumes it; any other poll_answer is ignored silently.
   if (update.poll_answer) {
+    if (await handleSurveyPollAnswer(env, update.poll_answer)) return;
     await handleOralQuizPollAnswer(env, update.poll_answer);
     return;
   }
@@ -9197,14 +9443,30 @@ async function handleUpdate(update, env, ctx) {
     if (await adminSuite.handle({ env, chatId: message.chat.id, userId, text, raw: text })) return;
     if (await security.handleAdmin({ env, chatId: message.chat.id, userId, text })) return;
     if (await proAdmin2.handle({ env, chatId: message.chat.id, userId, text, message })) return;
-    if (text === "/cancel" && admin?.bc) {
-      await saveUser(env, userId, { ...admin, bc: undefined });
-      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "تم إلغاء الإرسال الجماعي." });
+    if (text === "/cancel" && (admin?.bc || admin?.surveyFlow)) {
+      const wasSurvey = Boolean(admin?.surveyFlow) && !admin?.bc;
+      await saveUser(env, userId, { ...admin, bc: undefined, surveyFlow: undefined });
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: wasSurvey ? "تم إلغاء الاستبيان." : "تم إلغاء الإرسال الجماعي." });
       return;
     }
     if (text === "/broadcast") {
       await beginBroadcast(env, message.chat.id, userId, admin ?? {});
       return;
+    }
+    if (text === "/poll" || text.startsWith("/poll ")) {
+      await beginSurvey(env, message.chat.id, userId, admin ?? {}, text.slice("/poll".length).trim());
+      return;
+    }
+    if (text === "/pollresults") {
+      await sendSurveyResults(env, message.chat.id);
+      return;
+    }
+    if (text === "/pollclose") {
+      await closeSurvey(env, message.chat.id, ctx);
+      return;
+    }
+    if (admin?.surveyFlow && text && !text.startsWith("/")) {
+      if (await handleSurveyFlowText(env, message, userId, admin, text)) return;
     }
     if (text === "/schedule") {
       await beginSchedule(env, message.chat.id, userId, admin ?? {});
