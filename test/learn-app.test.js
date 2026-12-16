@@ -110,7 +110,7 @@ test("learn-app: downloads-page palette, line icons, click sound, phone-first ge
   // (not just a named family) and entrance/press animation.
   assert.ok(appHtml.includes("@font-face"), "fonts are actually loaded");
   assert.ok(appHtml.includes("fonts/ibm-plex-sans-arabic-arabic-600-normal.woff2"), "IBM Plex Arabic bold is self-hosted");
-  assert.ok(appHtml.includes("fonts/noto-sans-coptic-coptic-400-normal.woff2"), "Coptic font is self-hosted");
+  assert.ok(appHtml.includes("fonts/naqlun-coptic.woff2"), "Naqlun Coptic font is self-hosted");
   assert.ok(appHtml.includes("@keyframes riseIn"), "screens animate in");
   assert.ok(appHtml.includes("hero::before"), "hero carries a Coptic-letter watermark");
 });
