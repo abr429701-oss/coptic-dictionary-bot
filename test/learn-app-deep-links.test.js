@@ -11,10 +11,9 @@
 // (or unknown lesson id, or a lesson without that item) falls back to
 // the lesson view / home, never a blank screen.
 //
-// 2026-11-30 (revert): the user rejected both redesigns and ordered the
-// ORIGINAL design back — so this file also pins that the served app is
-// the original list design (no level path, no Coptic webfont, no dark
-// mode block), with the router re-applied on top of it.
+// 2026-11-30 (revert): the user rejected both redesigns (level path,
+// dark mode) — those stay out. 2026-12-16 he ordered a professional
+// downloads-palette design with loaded fonts and animation instead.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -209,19 +208,21 @@ test("learn-app deep links: item routes open through the same entries as the les
   assert.ok(appHtml.includes("photoData"), "final-exam photo upload intact");
 });
 
-test("learn-app: the served app is the ORIGINAL design (revert 2026-11-30)", () => {
-  // The user rejected both redesigns and ordered the original back:
-  // plain lesson list, original colors/layout, original header, no
-  // Coptic webfont, no dark mode, no redesign animations.
+test("learn-app: downloads-palette design, no rejected path/dark redesigns", () => {
+  // 30 Nov 2026 the user rejected the Duolingo-path and dark redesigns.
+  // 16 Dec 2026 he then ordered a professional downloads-palette design
+  // with real loaded fonts (IBM Plex Arabic + his Naqlun Coptic) and
+  // animation — that order supersedes the flat original, but the
+  // rejected path layout and dark mode stay out.
   assert.ok(!appHtml.includes("levelPath"), "no Duolingo-style level path");
   assert.ok(!appHtml.includes("pathNode"), "no path nodes");
-  assert.ok(!appHtml.includes("csava-veni-coptic"), "no bundled Coptic font");
-  assert.ok(!appHtml.includes("CopticWeb"), "no Coptic webfont family");
-  assert.ok(!appHtml.includes("brandMark"), "no Coptic brand mark in the top bar");
+  assert.ok(!appHtml.includes("csava-veni-coptic"), "no csava font");
+  assert.ok(!appHtml.includes("CopticWeb"), "no CopticWeb family");
+  assert.ok(appHtml.includes("brandMark"), "Coptic brand mark in the top bar (16 Dec design)");
+  assert.ok(appHtml.includes("Naqlun Coptic"), "his own Coptic font, correctly drawn");
   assert.ok(!appHtml.includes("prefers-color-scheme: dark"), "no dark-mode block");
-  assert.ok(!appHtml.includes("@keyframes viewIn"), "no redesign entrance animation");
   assert.ok(!appHtml.includes("@keyframes bob"), "no path bob animation");
-  // The original design is back: plain lesson cards + the original hero.
+  // Lesson list + hero remain the structure.
   assert.ok(appHtml.includes("lessonCard"), "original lesson list");
   assert.ok(appHtml.includes("<div class='heroMark'>"), "original hero mark (no Coptic font class)");
   assert.ok(appHtml.includes("تعلم اللغة القبطية"), "original title");
