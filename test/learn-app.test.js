@@ -106,6 +106,13 @@ test("learn-app: downloads-page palette, line icons, click sound, phone-first ge
   assert.ok(appHtml.includes("AudioContext"), "click sound is generated, no audio file");
   assert.ok(appHtml.indexOf("for='gcPhone'") < appHtml.indexOf("for='gcName'"), "phone field before name field");
   assert.ok(!appHtml.includes("إرساله على واتساب لتفعيل الاشتراك"), "no WhatsApp activation step after the code");
+  // Same day, after the flat version was rejected: real loaded fonts
+  // (not just a named family) and entrance/press animation.
+  assert.ok(appHtml.includes("@font-face"), "fonts are actually loaded");
+  assert.ok(appHtml.includes("fonts/ibm-plex-sans-arabic-arabic-600-normal.woff2"), "IBM Plex Arabic bold is self-hosted");
+  assert.ok(appHtml.includes("fonts/noto-sans-coptic-coptic-400-normal.woff2"), "Coptic font is self-hosted");
+  assert.ok(appHtml.includes("@keyframes riseIn"), "screens animate in");
+  assert.ok(appHtml.includes("hero::before"), "hero carries a Coptic-letter watermark");
 });
 
 test("learn-app: home shows both levels as cards, lessons open per level", () => {
