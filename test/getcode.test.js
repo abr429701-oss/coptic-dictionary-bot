@@ -1262,13 +1262,29 @@ test("getcode: /getcode returns the stored code immediately for an already-activ
   assert.equal(macroBodies.length, 0, "a registry hit never calls the macro");
 });
 
-test("getcode: /getcode calls the macro for a phone with no registry entry", async () => {
+test("getcode: /getcode in the app shows the code at once while the screenshot step is hidden", async () => {
   const kvEnv = verifyKvEnv();
   makeGetCodeFetchStub([]);
   macroBodies.length = 0;
   const res = await registryFetch(kvEnv, "POST", "/getcode", { body: { name: "أحمد محمد علي", phone: "01012345678" } });
   assert.equal(res.json.ok, true);
   assert.equal(res.json.code, "13580245");
-  assert.equal(res.json.activated, undefined, "a first-timer gets no activated flag");
+  assert.equal(res.json.activated, true, "screenshot hidden: activated immediately, no screenshot screen");
+  assert.equal(macroBodies.length, 1, "the macro row is still stored");
+  const hit = await registryFetch(kvEnv, "GET", "/getcode-registry?phone=01012345678", { secret: REGISTRY_SECRET });
+  assert.deepEqual(hit.json, { found: true, name: "أحمد محمد علي", code: "13580245" }, "registry entry written at once");
+});
+
+test("getcode: /getcode in the app returns to the screenshot step when the switch is on", async () => {
+  const kvEnv = verifyKvEnv();
+  kvEnv.USERS.store.set("admin:features", { getcode_screenshot: true });
+  makeGetCodeFetchStub([]);
+  macroBodies.length = 0;
+  const res = await registryFetch(kvEnv, "POST", "/getcode", { body: { name: "أحمد محمد علي", phone: "01012345678" } });
+  assert.equal(res.json.ok, true);
+  assert.equal(res.json.code, "13580245");
+  assert.equal(res.json.activated, undefined, "screenshot on: a first-timer gets no activated flag");
   assert.equal(macroBodies.length, 1, "a first-timer goes through the macro");
+  const hit = await registryFetch(kvEnv, "GET", "/getcode-registry?phone=01012345678", { secret: REGISTRY_SECRET });
+  assert.deepEqual(hit.json, { found: false }, "nothing is registered before the screenshot is accepted");
 });

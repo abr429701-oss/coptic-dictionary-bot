@@ -80,10 +80,10 @@ test("learn-app: index.html loads the data and plays video natively", () => {
 
 test("learn-app: oral quiz entry in lessons with a ورقة شفوي (same quiz as the bots)", () => {
   // 2026-11-30: lessons with an oral-paper photo (L1_03–L1_17) show a
-  // «🗣 ابدأ اختبار الشفوي» button under the photo; other lessons have
+  // «ابدأ اختبار الشفوي» button under the photo; other lessons have
   // no quiz entry at all.
   assert.ok(appHtml.includes("data-quiz"), "quiz button is wired in the lesson view");
-  assert.ok(appHtml.includes("🗣 ابدأ اختبار الشفوي"), "quiz button label");
+  assert.ok(appHtml.includes("ابدأ اختبار الشفوي"), "quiz button label");
   assert.ok(appHtml.includes("showOralQuiz"), "quiz screen function");
   assert.ok(appHtml.includes("/quiz-app?code="), "lesson fetch goes through the code-authenticated route");
   assert.ok(appHtml.includes("/quiz-app-answer"), "pick verdict comes from the Worker (correctSlot never reaches the app)");
@@ -91,6 +91,21 @@ test("learn-app: oral quiz entry in lessons with a ورقة شفوي (same quiz 
   assert.ok(appHtml.includes("MediaRecorder"), "recording uses the browser MediaRecorder");
   assert.ok(appHtml.includes("NEVER uploaded"), "the recording bytes are never uploaded (duration + size only)");
   assert.ok(appHtml.includes("oralQuizCode"), "the code is kept in memory for the quiz session");
+});
+
+test("learn-app: downloads-page palette, line icons, click sound, phone-first get-code", () => {
+  // 16 Dec 2026: colors matched to the downloads page, emoji replaced
+  // with line icons, a quiet click on tappable controls, and the
+  // get-code form asks phone first, then name.
+  for (const color of ["#f2ede6", "#8b0000", "#6b0000", "#c8a951", "#e8c878", "#faf7f3"]) {
+    assert.ok(appHtml.includes(color), `palette color ${color}`);
+  }
+  assert.ok(!appHtml.includes("#0c5a52"), "old teal is gone");
+  assert.ok(appHtml.includes("ICON_PATHS"), "line icon set");
+  assert.ok(appHtml.includes("playClick"), "click sound");
+  assert.ok(appHtml.includes("AudioContext"), "click sound is generated, no audio file");
+  assert.ok(appHtml.indexOf("for='gcPhone'") < appHtml.indexOf("for='gcName'"), "phone field before name field");
+  assert.ok(!appHtml.includes("إرساله على واتساب لتفعيل الاشتراك"), "no WhatsApp activation step after the code");
 });
 
 test("learn-app: home shows both levels as cards, lessons open per level", () => {

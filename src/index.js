@@ -11331,6 +11331,16 @@ export default {
       const cfg = await driveConfig(env).catch(() => null);
       const result = await getCodeFromMacro(name, phone, cfg?.url ?? null);
       if (!result.code) return Response.json({ ok: false, error: result.error || "macro-unreadable" }, { status: 502 });
+      // Screenshot step hidden (16 Dec 2026): the same
+      // getcode_screenshot switch as the Telegram bot also governs the
+      // app. While it is off, the macro row is stored as before, the
+      // shared registry entry is written at once, and the app shows
+      // the code immediately. Turning the switch on restores the
+      // screenshot screen in both places; /getcode-verify stays intact.
+      if (!(await getCodeScreenshotStepEnabled(env))) {
+        await setCodeRegistryEntry(env, resolveGetCodeRegistryKey(phone), name, result.code);
+        return Response.json({ ok: true, code: result.code, name, activated: true });
+      }
       return Response.json({ ok: true, code: result.code, whatsapp: buildGetCodeWhatsAppUrl(result.code, name) });
     }
     // Get-code screenshot verification inside the web app (2026-11-28):

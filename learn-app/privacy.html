@@ -7,36 +7,40 @@
 <title>سياسة الخصوصية — القاموس القبطي | Privacy Policy — Coptic Dictionary Bot</title>
 <style>
   :root {
-    --ink: #101d1a;
-    --muted: #5d6f69;
-    --paper: #f7f5ef;
+    /* Palette matched to the downloads page (16 Dec 2026). */
+    --ink: #1a1a1a;
+    --muted: #5a5a5a;
+    --paper: #f2ede6;
     --card: #ffffff;
-    --line: #e3dcc9;
-    --teal: #0c5a52;
-    --teal-deep: #082e2a;
-    --teal-soft: #dfedea;
-    --gold: #a8852a;
-    --gold-soft: #f6ecd0;
-    --radius: 20px;
+    --line: rgba(139, 0, 0, .14);
+    --brand: #8b0000;
+    --brand-deep: #6b0000;
+    --brand-soft: #f7ece7;
+    --gold: #8a6b1e;
+    --gold-soft: #f7f0e2;
+    --radius: 14px;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
   body {
-    font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+    font-family: "IBM Plex Arabic", "Noto Sans Arabic", system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
     background: var(--paper);
     color: var(--ink);
     line-height: 1.8;
   }
   .wrap { max-width: 720px; margin: 0 auto; padding: 20px 16px 48px; }
   header {
-    background: var(--teal-deep);
-    color: #fff;
-    border-radius: var(--radius);
-    padding: 24px 20px;
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-top: 4px solid var(--brand);
+    border-radius: 16px;
+    padding: 26px 22px;
     margin-bottom: 16px;
+    box-shadow: 0 10px 22px -18px rgba(74, 26, 16, .35);
   }
-  header h1 { margin: 0 0 4px; font-size: 1.5rem; line-height: 1.4; }
-  header p { margin: 4px 0 0; color: #cfe3de; font-size: .95rem; }
+  header h1 { margin: 0 0 4px; font-size: 1.5rem; line-height: 1.4; color: var(--brand-deep); }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: .95rem; }
   nav {
     display: flex; gap: 8px; flex-wrap: wrap;
     margin-bottom: 16px;
@@ -44,10 +48,10 @@
   nav a {
     background: var(--card);
     border: 1px solid var(--line);
-    color: var(--teal);
+    color: var(--brand);
     text-decoration: none;
     font-weight: 700;
-    border-radius: 999px;
+    border-radius: 9px;
     padding: 8px 16px;
     font-size: .95rem;
   }
@@ -61,7 +65,7 @@
   section h2 {
     margin: 0 0 8px;
     font-size: 1.2rem;
-    color: var(--teal);
+    color: var(--brand);
     border-bottom: 2px solid var(--gold-soft);
     padding-bottom: 6px;
   }
@@ -70,7 +74,7 @@
   li { margin-bottom: 6px; }
   li::marker { color: var(--gold); }
   p { margin: 8px 0; }
-  a { color: var(--teal); }
+  a { color: var(--brand); }
   .note {
     background: var(--gold-soft);
     border: 1px solid var(--line);
@@ -90,7 +94,7 @@
 <div class="wrap">
 
   <header>
-    <h1>📖 سياسة الخصوصية — القاموس القبطي</h1>
+    <h1>سياسة الخصوصية — القاموس القبطي</h1>
     <p>Privacy Policy — Coptic Dictionary Bot</p>
     <p>تطبيق ماسنجر على صفحة فيسبوك «القاموس القبطي Ⲭⲏⲙⲓ»<br>
     Messenger app on the Facebook Page “القاموس القبطي Ⲭⲏⲙⲓ”</p>
@@ -100,7 +104,7 @@
   <nav>
     <a href="#ar">العربية</a>
     <a href="#en">English</a>
-    <a href="mailto:abraammerzik56@gmail.com">✉️ abraammerzik56@gmail.com</a>
+    <a href="mailto:abraammerzik56@gmail.com">abraammerzik56@gmail.com</a>
   </nav>
 
   <!-- ============================ ARABIC ============================ -->
