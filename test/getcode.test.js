@@ -165,6 +165,9 @@ function seedLevelMenus(kvEnv) {
   const { menus } = buildLearnMenus(LEARN_LEVELS, state);
   kvEnv.USERS.store.set(MENUS_KEY, { menus });
 }
+function enableGetCodeScreenshot(kvEnv) {
+  kvEnv.USERS.store.set("admin:features", { getcode_screenshot: true });
+}
 async function sayMsg(kvEnv, userId, text) {
   const calls = [];
   makeGetCodeFetchStub(calls);
@@ -292,26 +295,42 @@ test("getcode: tapping the L1 button asks for the phone, then the name, then sho
   assert.ok(anyMessage(nameAsk, /اكتب اسمك الثلاثي/), "a registry miss must lead to the name prompt");
   assert.ok(!anyMessage(nameAsk, /الرقم الكودي الخاص بك/), "no code yet");
   const done = await sayMsg(kvEnv, USER, "أحمد محمد علي");
-  // Two messages (2026-11-28, no caption): the notice text first as a
-  // plain text message, then the example photo UNDER it, with no caption.
+  // Screenshot step hidden by default (2026-12-16): phone → name →
+  // code immediately. No activation notice and no example photo.
   const texts = done.filter((c) => c.method === "sendMessage");
-  assert.equal(texts.length, 1, "exactly one text message — the notice, no separate caption");
+  assert.equal(texts.length, 1, "exactly one text message — the code itself");
   const text = String(texts[0].payload.text ?? "");
-  assert.ok(text.startsWith("لتفعيل اشتراكك"), "the text starts with the activation steps — no name/code lines");
-  assert.ok(!text.includes("الاسم:"), "no name line in the text");
-  assert.ok(!text.includes("الرقم الكودي الخاص بك هو:"), "no code line in the text");
-  assert.match(text, /wa\.me\/201207829388\?text=/, "the text carries the ready WhatsApp link");
-  assert.ok(text.includes(buildGetCodeWhatsAppUrl("13580245", "أحمد محمد علي")), "the full wa.me link is in the text");
-  assert.match(text, /سجّل هذا الرقم \+201207829388/, "the text tells the student to save the number");
-  assert.match(text, /الصورة المرفقة/, "the text points at the photo itself");
-  const photos = done.filter((c) => c.method === "sendPhoto");
-  assert.equal(photos.length, 1, "exactly one photo message is sent");
-  assert.equal(photos[0].payload.photo, GET_CODE_EXAMPLE_PHOTO_URL, "the photo is the R2 example screenshot");
-  assert.equal(photos[0].payload.caption, undefined, "the photo has NO caption");
-  assert.ok(done.findIndex((c) => c.method === "sendMessage") < done.findIndex((c) => c.method === "sendPhoto"), "the text goes out before the photo");
+  assert.equal(text, "مرحباً أحمد محمد علي، الرقم الكودي الخاص بك هو 13580245");
+  assert.ok(!text.includes("لتفعيل اشتراكك"), "no screenshot/activation notice");
+  assert.ok(!text.includes("wa.me/"), "no WhatsApp screenshot link");
+  assert.equal(done.filter((c) => c.method === "sendPhoto").length, 0, "no example screenshot photo");
+  const stored = kvEnv.USERS.store.get(`user:${USER}`);
+  assert.equal(stored.getcodeActivated, true, "the record is activated immediately");
+  assert.equal(stored.getcodeScreenshotAwaiting, undefined, "no screenshot wait opens");
+  assert.equal(kvEnv.USERS.store.get(getCodeRegistryKey("201012345678"))?.code, "13580245", "the shared registry entry is written immediately");
   // The session is over: a later text is not read as a phone number.
   const after = await sayMsg(kvEnv, USER, "01012345678");
   assert.ok(!anyMessage(after, /الرقم الكودي الخاص بك هو:/), "a later phone must not fetch another code");
+});
+
+test("getcode: a record stuck at the old screenshot step gets its code immediately while the step is hidden", async () => {
+  const kvEnv = { ...env, USERS: fakeKv() };
+  seedLevelMenus(kvEnv);
+  kvEnv.USERS.store.set(`user:${USER}`, {
+    getcodeScreenshotName: "أحمد محمد علي",
+    getcodeScreenshotCode: "13580245",
+    getcodePhone: "01012345678",
+    getcodeScreenshotAwaiting: true,
+    getcodeActivated: false,
+  });
+  const again = await sayMsg(kvEnv, USER, "/getcode");
+  assert.ok(anyMessage(again, /مرحباً أحمد محمد علي، الرقم الكودي الخاص بك هو 13580245/));
+  assert.ok(!anyMessage(again, /لتفعيل اشتراكك/), "no screenshot notice is re-sent");
+  assert.equal(again.filter((c) => c.method === "sendPhoto").length, 0, "no example photo is re-sent");
+  const stored = kvEnv.USERS.store.get(`user:${USER}`);
+  assert.equal(stored.getcodeActivated, true);
+  assert.equal(stored.getcodeScreenshotAwaiting, undefined);
+  assert.equal(kvEnv.USERS.store.get(getCodeRegistryKey("201012345678"))?.code, "13580245");
 });
 
 test("getcode: typing the phone in Arabic-Indic digits completes the flow (folded before the macro)", async () => {
@@ -323,7 +342,8 @@ test("getcode: typing the phone in Arabic-Indic digits completes the flow (folde
   const nameAsk = await sayMsg(kvEnv, USER, "٠١٢٠٧٨٢٩٣٨٨");
   assert.ok(anyMessage(nameAsk, /اكتب اسمك الثلاثي/), "an Arabic-Indic phone is accepted, not re-asked");
   const done = await sayMsg(kvEnv, USER, "أحمد محمد علي");
-  assert.ok(done.some((c) => c.method === "sendPhoto"), "the flow completes with the photo reply");
+  assert.ok(anyMessage(done, /الرقم الكودي الخاص بك هو 9063955/), "the flow completes with the code immediately");
+  assert.ok(!done.some((c) => c.method === "sendPhoto"), "no screenshot photo");
   // The background user-sheet sync also POSTs to the macro URL, so find
   // the get-code call by its name.
   const codeCall = macroBodies.map((b) => { try { return JSON.parse(b); } catch { return null; } }).find((b) => b?.name === "أحمد محمد علي");
@@ -346,7 +366,7 @@ test("getcode: a too-short phone is rejected and the bot asks again", async () =
   assert.ok(anyMessage(nameAsk, /اكتب اسمك الثلاثي/), "a valid phone leads to the name prompt");
   const done = await sayMsg(kvEnv, USER, "أحمد محمد علي");
   const text = String(done.find((c) => c.method === "sendMessage")?.payload?.text ?? "");
-  assert.match(text, /wa\.me\/201207829388\?text=/, "the text message carries the ready WhatsApp link");
+  assert.equal(text, "مرحباً أحمد محمد علي، الرقم الكودي الخاص بك هو 13580245", "the code is shown immediately");
 });
 
 test("getcode: a short but valid phone (8 digits) proceeds to the name step — only a <4-digit phone is re-asked", async () => {
@@ -359,7 +379,8 @@ test("getcode: a short but valid phone (8 digits) proceeds to the name step — 
   assert.ok(anyMessage(nameAsk, /اكتب اسمك الثلاثي/), "an 8-digit phone is accepted, not re-asked");
   assert.ok(!anyMessage(nameAsk, /٤ أرقام على الأقل/), "no rejection for a phone with 8 digits");
   const done = await sayMsg(kvEnv, USER, "أحمد محمد علي");
-  assert.ok(done.some((c) => c.method === "sendPhoto"), "the flow completes with the photo reply");
+  assert.ok(anyMessage(done, /الرقم الكودي الخاص بك هو/), "the flow completes with the code immediately");
+  assert.ok(!done.some((c) => c.method === "sendPhoto"), "no screenshot photo");
   const codeCall = macroBodies.map((b) => { try { return JSON.parse(b); } catch { return null; } }).find((b) => b?.name === "أحمد محمد علي");
   assert.equal(codeCall?.phone, "12078293", "the macro receives the short phone as typed");
 });
@@ -432,6 +453,9 @@ async function sendPhotoMsg(kvEnv, userId) {
 
 async function completeGetCode(kvEnv, userId) {
   macroMode = "json";
+  // The screenshot step is hidden by default since 2026-12-16; these
+  // backup-path tests switch it back on explicitly.
+  enableGetCodeScreenshot(kvEnv);
   seedLevelMenus(kvEnv);
   await openLevelAndTapGetCode(kvEnv, userId);
   // Phone FIRST (2026-11-28, cross-platform sync): a registry miss
@@ -581,10 +605,11 @@ test("getcode: /resetcode from a non-admin gets no reply and the record survives
   assert.ok(anyMessage(again, /مرحباً أحمد محمد علي، الرقم الكودي الخاص بك هو 13580245/), "the returning-user greeting still works");
 });
 
-test("getcode: a very long name still gets text + bare photo, no caption (no cap anymore)", async () => {
+test("getcode: backup screenshot path — a very long name still gets text + bare photo, no caption", async () => {
   const longName = "أ".repeat(120);
   const kvEnv = { ...env, USERS: fakeKv() };
   macroMode = "json";
+  enableGetCodeScreenshot(kvEnv);
   seedLevelMenus(kvEnv);
   await openLevelAndTapGetCode(kvEnv, USER);
   await sayMsg(kvEnv, USER, "01012345678");

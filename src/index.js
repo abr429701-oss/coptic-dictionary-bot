@@ -87,7 +87,7 @@ const slowModeCache = { value: null, at: 0 };
 // change only when an admin runs /lockdown or /verifygate.
 const lockdownCache = { value: null, at: 0 };
 const verifyGateCache = { value: null, at: 0 };
-const FEATURE_DEFAULTS = { audio: true, voice_transcribe: true, inline_mode: true, keyboard: true, suggestions: true, gamify: true, contact: true, wod: true, autoreply: true, poller: false };
+const FEATURE_DEFAULTS = { audio: true, voice_transcribe: true, inline_mode: true, keyboard: true, suggestions: true, gamify: true, contact: true, wod: true, autoreply: true, poller: false, getcode_screenshot: false };
 const recentSearches = []; // ring buffer of { userId, name, query, at }
 const RECENT_SEARCHES_MAX = 200;
 const lastUserSearchAt = new Map(); // userId -> ts (slow mode)
@@ -97,7 +97,11 @@ function pushRecentSearch(userId, name, query) {
   if (recentSearches.length > RECENT_SEARCHES_MAX) recentSearches.splice(0, recentSearches.length - RECENT_SEARCHES_MAX);
 }
 async function featureFlags(env) { const v = await cachedDoGet(env, FEATURE_FLAGS_KEY, featureFlagsCache, {}); return v && typeof v === "object" ? v : {}; }
-async function featureEnabled(env, flag) { const flags = await featureFlags(env); return flags[flag] !== false; } // default ON unless explicitly false
+async function featureEnabled(env, flag) {
+  const flags = await featureFlags(env);
+  if (Object.prototype.hasOwnProperty.call(flags, flag)) return flags[flag] === true;
+  return FEATURE_DEFAULTS[flag] !== false;
+}
 async function setFeatureFlag(env, flag, on) {
   const flags = await featureFlags(env); flags[flag] = !!on;
   if (env.USERS) await storeCall(env, { op: "put", key: FEATURE_FLAGS_KEY, value: flags });
@@ -916,6 +920,16 @@ function donateIdentity(user, message) {
 // is asked FIRST so the shared registry can be checked: a student who
 // already got their code on another platform is greeted immediately
 // and never asked for their name.
+// The screenshot step is kept intact as a backup (2026-12-16): it is
+// OFF by default, so phone → name → code immediately, while the macro
+// still stores the same row in the Sheet. Restore it at any time with
+// /feature getcode_screenshot on. Read the flag directly (not through
+// the 60s feature cache) so toggling it takes effect immediately.
+async function getCodeScreenshotStepEnabled(env) {
+  if (!env?.USERS) return false;
+  const flags = (await storeCall(env, { op: "get", key: FEATURE_FLAGS_KEY })).value;
+  return flags?.getcode_screenshot === true;
+}
 async function beginGetCodeFlow(env, chatId, userId) {
   const user = await getUser(env, userId);
   // Returning ACTIVATED user (2026-11-28): they already completed the
@@ -926,13 +940,19 @@ async function beginGetCodeFlow(env, chatId, userId) {
     await telegram(env, "sendMessage", { chat_id: chatId, text: `مرحباً ${user.getcodeScreenshotName}، الرقم الكودي الخاص بك هو ${user.getcodeScreenshotCode}` });
     return;
   }
-  // A record exists but the student never activated (2026-11-28 — the
-  // hole the user reported): they stopped at the screenshot step and
-  // left, then came back. The code is NOT revealed. Re-open the
-  // screenshot wait and re-send the notice (plain text first, then the
-  // example screenshot photo, NO caption — the same two-message shape
-  // as the success reply), so he resumes exactly where he stopped.
+  // A record exists but the student never activated. While the
+  // screenshot step is hidden (the default since 2026-12-16), finish
+  // the record immediately: mark it activated, write the shared
+  // registry entry, and show the code — no screenshot is requested.
+  // If the backup step is switched back on, the old behaviour below
+  // resumes exactly: re-open the wait and re-send the notice + photo.
   if (user?.getcodeScreenshotName && user?.getcodeScreenshotCode) {
+    if (!(await getCodeScreenshotStepEnabled(env))) {
+      await saveUser(env, userId, { ...(user ?? {}), certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, getcodeActivated: true });
+      await setCodeRegistryEntry(env, resolveGetCodeRegistryKey(user.getcodePhone ?? ""), user.getcodeScreenshotName, user.getcodeScreenshotCode);
+      await telegram(env, "sendMessage", { chat_id: chatId, text: `مرحباً ${user.getcodeScreenshotName}، الرقم الكودي الخاص بك هو ${user.getcodeScreenshotCode}` });
+      return;
+    }
     await saveUser(env, userId, { ...(user ?? {}), certAwaiting: undefined, faqCertLevel: undefined, faqLearnLevel: undefined, getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: true });
     const reply = buildGetCodeReply(user.getcodeScreenshotName, user.getcodeScreenshotCode);
     await telegram(env, "sendMessage", { chat_id: chatId, text: reply, disable_web_page_preview: true });
@@ -1001,15 +1021,20 @@ async function handleGetCodeStep(env, chatId, userId, text, user) {
   const drive = await driveConfig(env);
   const result = await getCodeFromMacro(name, user?.getcodePhone ?? "", drive?.url);
   if (result.code) {
-    // Remember the session: the name+code+phone persist (returning users
-    // get their code back without re-asking — only AFTER activation),
-    // and the one-shot screenshot wait opens — it ends when the photo
-    // arrives, or on /cancel, /menu, /start or another menu tap (same
-    // clearing as the other waits; only the wait flag clears, never the
-    // record). getcodeActivated starts FALSE: the student is not
-    // activated until the screenshot is accepted (2026-11-28). The
-    // registry entry is written at ACTIVATION time, not here — a
-    // registry hit must always mean an activated student.
+    // The macro has already stored the same Sheet row as always.
+    // Screenshot step hidden (default since 2026-12-16): activate now,
+    // write the shared registry entry, and show the code immediately.
+    // The full screenshot/OCR path below stays as a backup and returns
+    // with /feature getcode_screenshot on.
+    if (!(await getCodeScreenshotStepEnabled(env))) {
+      await saveUser(env, userId, { ...(user ?? {}), getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: undefined, getcodeScreenshotName: name, getcodeScreenshotCode: result.code, getcodePhone: normalizeGetCodePhone(user?.getcodePhone ?? ""), getcodeActivated: true });
+      await setCodeRegistryEntry(env, resolveGetCodeRegistryKey(user?.getcodePhone ?? ""), name, result.code);
+      await telegram(env, "sendMessage", { chat_id: chatId, text: `مرحباً ${name}، الرقم الكودي الخاص بك هو ${result.code}` });
+      return;
+    }
+    // Backup screenshot path: remember the session and open the
+    // one-shot screenshot wait. getcodeActivated starts FALSE and the
+    // registry entry is written only when the screenshot is accepted.
     await saveUser(env, userId, { ...(user ?? {}), getcodeStep: undefined, getcodeName: undefined, getcodeScreenshotAwaiting: true, getcodeScreenshotName: name, getcodeScreenshotCode: result.code, getcodePhone: normalizeGetCodePhone(user?.getcodePhone ?? ""), getcodeActivated: false });
     const reply = buildGetCodeReply(name, result.code);
     // Two messages (2026-11-28, user correction — the captioned-photo
@@ -7583,7 +7608,7 @@ async function featureFlagsText(env) {
   const flags = await featureFlags(env);
   const lines = ["🎚 <b>مفاتيح الميزات</b>", ""];
   for (const [flag, def] of Object.entries(FEATURE_DEFAULTS)) {
-    const on = flags[flag] !== false;
+    const on = Object.prototype.hasOwnProperty.call(flags, flag) ? flags[flag] === true : def;
     lines.push(`${on ? "🟢" : "🔴"} ${flag}: ${on ? "مفعّلة" : "موقوفة"}`);
   }
   lines.push("", "✏️ الاستخدام: /feature <اسم> on|off");
@@ -10513,6 +10538,14 @@ async function handleUpdate(update, env, ctx) {
   if (message.photo) {
     const shotUser = await getUser(env, userId);
     if (shotUser?.getcodeScreenshotAwaiting && shotUser?.getcodeScreenshotName && shotUser?.getcodeScreenshotCode) {
+      // A wait left open from before the screenshot step was hidden:
+      // do not OCR or reject anything — finish with the code directly.
+      if (!(await getCodeScreenshotStepEnabled(env))) {
+        await saveUser(env, userId, { ...shotUser, getcodeScreenshotAwaiting: undefined, getcodeActivated: true });
+        await setCodeRegistryEntry(env, resolveGetCodeRegistryKey(shotUser.getcodePhone ?? ""), shotUser.getcodeScreenshotName, shotUser.getcodeScreenshotCode);
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: `مرحباً ${shotUser.getcodeScreenshotName}، الرقم الكودي الخاص بك هو ${shotUser.getcodeScreenshotCode}` });
+        return;
+      }
       const verdict = await verifyGetCodeScreenshot(env, message.photo[message.photo.length - 1]?.file_id, shotUser.getcodeScreenshotCode);
       if (verdict === "unsaved-number" || verdict === "no-code") {
         await telegram(env, "sendMessage", { chat_id: message.chat.id, text: GET_CODE_SCREENSHOT_REJECT_TEXT });
