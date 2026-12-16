@@ -113,6 +113,11 @@ test("learn-app: downloads-page palette, line icons, click sound, phone-first ge
   assert.ok(appHtml.includes("fonts/naqlun-coptic.woff2"), "Naqlun Coptic font is self-hosted");
   assert.ok(appHtml.includes("@keyframes riseIn"), "screens animate in");
   assert.ok(appHtml.includes("hero::before"), "hero carries a Coptic-letter watermark");
+  // 16 Dec 2026: the get-code button sits at the top of level 1,
+  // above the first lesson (the intro video), not on the home screen.
+  assert.ok(!appHtml.includes("homeGetCode"), "no get-code button on the home screen");
+  assert.ok(appHtml.includes("levelGetCode"), "get-code button inside level 1");
+  assert.ok(appHtml.indexOf("levelGetCode") < appHtml.indexOf("level.lessons.forEach"), "get-code button above the first lesson");
 });
 
 test("learn-app: home shows both levels as cards, lessons open per level", () => {
