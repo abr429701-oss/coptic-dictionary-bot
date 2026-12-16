@@ -144,7 +144,7 @@ test("user-menu: the /start commands list shows /menu after /learn", async () =>
   ], "the general section lists the ten commands with /menu after /learn");
 });
 
-test("user-menu: /links sends the canonical 12-link list byte-for-byte (unified label)", async () => {
+test("user-menu: /links sends the canonical 10-link list byte-for-byte (unified label)", async () => {
   const kvEnv = { ...env, USERS: fakeKv() };
   seedUser(kvEnv, 63, "مينا");
   const calls = await say(kvEnv, 63, "/links");
@@ -152,11 +152,11 @@ test("user-menu: /links sends the canonical 12-link list byte-for-byte (unified 
   assert.equal(toUser.length, 1, "/links sends exactly one message: the links list");
   const text = String(toUser[0].text ?? "");
   const canonical = readFileSync(resolve(testRoot, "test", "fixtures", "links-list-v1-full.txt"), "utf8");
-  assert.equal(text, canonical, "/links is the canonical 12-link list byte-for-byte");
+  assert.equal(text, canonical, "/links is the canonical 10-link list byte-for-byte");
   // The unified label: the list title carries «روابط القاموس».
   assert.ok(text.startsWith("🔗 روابط القاموس القبطي Ⲭⲏⲙⲓ\n"), "the list title uses the unified «روابط القاموس» label");
-  // The user's 5 links, verbatim.
-  for (const line of ["📲 التطبيق (أندرويد): https://is.gd/copticdictionary", "🌐 الموقع الإلكتروني: https://copticdictionry.neocities.org/", "📱 تيليجرام: https://t.me/Coptic_Dictionary_bot", "💬 ماسنجر: https://m.me/Copticdictionary", "🟢 واتساب: https://wa.me/message/WSYPILDL7WV7C1"]) {
+  // The first 3 links, verbatim (WhatsApp/Messenger bots removed 16 Dec 2026).
+  for (const line of ["📲 التطبيق (أندرويد): https://is.gd/copticdictionary", "🌐 الموقع الإلكتروني: https://copticdictionry.neocities.org/", "📱 تيليجرام: https://t.me/Coptic_Dictionary_bot"]) {
     assert.ok(text.includes(line), `the links list keeps ${line}`);
   }
   // The 7 extra links with their canonical emojis.
@@ -187,6 +187,8 @@ test("user-menu: /share sends the announcement first, then the poster photo, the
   // (3,677 chars — one Telegram message, under the 4096 cap).
   const canonical = readFileSync(resolve(testRoot, "test", "fixtures", "share-announcement-v3-full.txt"), "utf8");
   assert.equal(methods[0].payload.text, canonical, "the /share text matches the canonical v3 announcement byte-for-byte");
+  assert.ok(!methods[0].payload.text.includes("بوت واتساب للقاموس"), "WhatsApp bot removed from /share (16 Dec 2026)");
+  assert.ok(!methods[0].payload.text.includes("بوت ماسنجر للقاموس"), "Messenger bot removed from /share (16 Dec 2026)");
   assert.ok(methods[0].payload.text.length < 4096, "the announcement fits in one Telegram message");
   assert.ok(methods[1].url.endsWith("/sendPhoto"), "poster photo second");
   assert.match(String(methods[1].payload.photo), /r2\.dev\/poster-v10\.jpg/u, "photo is the R2 poster");
@@ -194,7 +196,7 @@ test("user-menu: /share sends the announcement first, then the poster photo, the
   assert.match(methods[2].payload.text, /نرجو منك نشر ومشاركة البوست السابق/u, "last message asks the user to share it");
 });
 
-test("user-menu: /links sends ONLY the 12-link list, one message, no announcement and no poster", async () => {
+test("user-menu: /links sends ONLY the 10-link list, one message, no announcement and no poster", async () => {
   invalidateHiddenUiCache();
   const kvEnv = { ...env, USERS: fakeKv() };
   seedUser(kvEnv, 67, "مينا");
@@ -203,12 +205,14 @@ test("user-menu: /links sends ONLY the 12-link list, one message, no announcemen
   assert.equal(methods.length, 1, "exactly one send: the links list");
   assert.ok(methods[0].url.endsWith("/sendMessage"), "the links list goes as one text message");
   const canonical = readFileSync(resolve(testRoot, "test", "fixtures", "links-list-v1-full.txt"), "utf8");
-  assert.equal(methods[0].payload.text, canonical, "the /links text matches the canonical 12-link list byte-for-byte");
-  for (const url of ["https://is.gd/copticdictionary", "https://copticdictionry.neocities.org/", "https://t.me/Coptic_Dictionary_bot", "https://m.me/Copticdictionary", "https://wa.me/message/WSYPILDL7WV7C1", "https://copticdictionry.neocities.org/iphone", "https://is.gd/khmi_iphone_vid", "https://is.gd/khmi_windows", "https://is.gd/khmi_mac_m1", "https://is.gd/khmi_mac_intel", "https://is.gd/khmi_linux", "https://t.me/Coptic2_bot"]) {
+  assert.equal(methods[0].payload.text, canonical, "the /links text matches the canonical 10-link list byte-for-byte");
+  for (const url of ["https://is.gd/copticdictionary", "https://copticdictionry.neocities.org/", "https://t.me/Coptic_Dictionary_bot", "https://copticdictionry.neocities.org/iphone", "https://is.gd/khmi_iphone_vid", "https://is.gd/khmi_windows", "https://is.gd/khmi_mac_m1", "https://is.gd/khmi_mac_intel", "https://is.gd/khmi_linux", "https://t.me/Coptic2_bot"]) {
     assert.ok(methods[0].payload.text.includes(url), `the links list must contain ${url}`);
   }
   assert.ok(!methods[0].payload.text.includes("إطلاق النسخة الثانية"), "no announcement text in /links");
   assert.ok(!methods[0].payload.text.includes("نرجو منك نشر ومشاركة البوست السابق"), "no share closing line in /links");
+  assert.ok(!methods[0].payload.text.includes("واتساب:"), "WhatsApp bot removed from /links (16 Dec 2026)");
+  assert.ok(!methods[0].payload.text.includes("ماسنجر:"), "Messenger bot removed from /links (16 Dec 2026)");
 });
 
 test("user-menu: a command hidden with /hidebutton disappears from the /start list for users, but not for the admin", async () => {

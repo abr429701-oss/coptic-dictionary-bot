@@ -1445,7 +1445,7 @@ test("worker: asking what the bot does shows the MAIN MENU (welcome + commands)"
   assert.ok(!toUser.some((c) => String(c.payload.text ?? "").includes("اكتب الأمر")), "no pointer text");
 });
 
-test("worker: asking to download sends the /links LINKS LIST (12 links, no announcement)", async () => {
+test("worker: asking to download sends the /links LINKS LIST (10 links, no announcement)", async () => {
   const calls = [];
   fakeTelegramApi(calls);
   const chatId = 9122;
@@ -1455,11 +1455,11 @@ test("worker: asking to download sends the /links LINKS LIST (12 links, no annou
   const toUser = sendMessagesTo(calls, chatId);
   assert.equal(toUser.length, 1, "the download intent sends exactly one message: the links list");
   const links = String(toUser[0].payload.text ?? "");
-  // Verbatim the canonical 12-link list (user's 5 first, then the 7
-  // remaining links from the announcement, in announcement order).
+  // Verbatim the canonical 10-link list (WhatsApp/Messenger bots removed
+  // 16 Dec 2026).
   const canonical = readFileSync(resolve(testRoot, "test", "fixtures", "links-list-v1-full.txt"), "utf8");
-  assert.equal(links, canonical, "the download reply is the canonical 12-link list byte-for-byte");
-  for (const url of ["https://is.gd/copticdictionary", "https://copticdictionry.neocities.org/", "https://t.me/Coptic_Dictionary_bot", "https://m.me/Copticdictionary", "https://wa.me/message/WSYPILDL7WV7C1", "https://copticdictionry.neocities.org/iphone", "https://is.gd/khmi_iphone_vid", "https://is.gd/khmi_windows", "https://is.gd/khmi_mac_m1", "https://is.gd/khmi_mac_intel", "https://is.gd/khmi_linux", "https://t.me/Coptic2_bot"]) {
+  assert.equal(links, canonical, "the download reply is the canonical 10-link list byte-for-byte");
+  for (const url of ["https://is.gd/copticdictionary", "https://copticdictionry.neocities.org/", "https://t.me/Coptic_Dictionary_bot", "https://copticdictionry.neocities.org/iphone", "https://is.gd/khmi_iphone_vid", "https://is.gd/khmi_windows", "https://is.gd/khmi_mac_m1", "https://is.gd/khmi_mac_intel", "https://is.gd/khmi_linux", "https://t.me/Coptic2_bot"]) {
     assert.ok(links.includes(url), `the links list must contain ${url}`);
   }
   assert.ok(!links.includes("إطلاق النسخة الثانية"), "no announcement text in the download reply");

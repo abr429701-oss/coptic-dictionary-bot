@@ -1831,12 +1831,6 @@ https://copticdictionry.neocities.org/
 8️⃣ بوت تيليجرام للقاموس:
 https://t.me/Coptic_Dictionary_bot
 
-9️⃣ بوت واتساب للقاموس:
-https://wa.me/message/WSYPILDL7WV7C1
-
-🔟 بوت ماسنجر للقاموس:
-https://m.me/Copticdictionary
-
 📚 وأيضًا بوت تعلم اللغات القديمة:
 
 يمكنكم الاستفادة من بوت مخصص لتعلم اللغة القبطية والهيروغليفية واليونانية:
@@ -1872,15 +1866,12 @@ async function sendLinksContent(env, chatId) {
   await telegram(env, "sendMessage", { chat_id: chatId, text: SHARE_CLOSING_TEXT, disable_web_page_preview: true });
 }
 
-// /links — قائمة الروابط فقط (تصحيح المستخدم 4 ديسمبر ~07:23): الخمسة
-// الأولى كما كتبها هو حرفيًا، ثم السبعة الباقية من الإعلان بترتيب الإعلان
-// وبنفس أسلوب «إيموجي التسمية: الرابط» — 12 رابطًا، بلا نص إعلان ولا صورة.
+// /links — قائمة الروابط فقط: 10 روابط، بلا بوت واتساب ولا بوت ماسنجر
+// (حذفهما المستخدم 16 ديسمبر 2026)، وبلا نص إعلان ولا صورة.
 const LINKS_TEXT = `🔗 روابط القاموس القبطي Ⲭⲏⲙⲓ
 📲 التطبيق (أندرويد): https://is.gd/copticdictionary
 🌐 الموقع الإلكتروني: https://copticdictionry.neocities.org/
 📱 تيليجرام: https://t.me/Coptic_Dictionary_bot
-💬 ماسنجر: https://m.me/Copticdictionary
-🟢 واتساب: https://wa.me/message/WSYPILDL7WV7C1
 🍏 تطبيق الآيفون (iOS): https://copticdictionry.neocities.org/iphone
 🎬 فيديو شرح تثبيت تطبيق الآيفون: https://is.gd/khmi_iphone_vid
 🪟 تطبيق الويندوز (Windows): https://is.gd/khmi_windows
