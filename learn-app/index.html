@@ -158,6 +158,7 @@
   /* Get-code lives at the top of level 1, above the intro video
      (16 Dec 2026, his order), not on the home screen. */
   .levelGetCodeBtn { flex-direction: row; min-height: 66px; margin: 0 0 14px; font-size: 16px; }
+  .levelCertBtn { flex-direction: row; min-height: 66px; margin: 14px 0 8px; font-size: 16px; }
 
   /* ---- level + lesson lists ---- */
   .levelHead { margin: 30px 2px 14px; }
@@ -918,9 +919,7 @@
         "<div><b>" + totalLessons + "</b><span>درس</span></div>" +
         "<div><b>" + totalExams + "</b><span>امتحان</span></div>" +
         "<div><b>" + data.levels.length + "</b><span>مستويات</span></div>" +
-        "</div></div>" +
-        "<div class='homeActions'>" +
-        "<button class='getCodeBtn' type='button' id='homeCert'>" + icon("cert") + "<span>الحصول على الشهادة</span></button></div>";
+        "</div></div>";
       data.levels.forEach(function (level, li) {
         var exams = 0;
         level.lessons.forEach(function (lesson) {
@@ -933,7 +932,6 @@
           "<span class='levelCardArrow'>‹</span></button>";
       });
       view.innerHTML = html;
-      document.getElementById("homeCert").addEventListener("click", function () { showCert(); });
       view.querySelectorAll("[data-level]").forEach(function (btn) {
         btn.addEventListener("click", function () { showLevel(parseInt(btn.getAttribute("data-level"), 10)); });
       });
@@ -980,6 +978,12 @@
     if (fin) {
       html += "<button class='finalExamBtn' type='button' data-final='" + (li + 1) + "'>" + icon("trophy") + "<span>" + esc(fin.title) + "</span></button>";
     }
+    // Certificate button is the LAST button of each level, preset to
+    // that level (16 Dec 2026, his order): the student never picks a
+    // level to search — level 1's button looks in level 1, level 2's
+    // in level 2.
+    html += "<button class='getCodeBtn levelCertBtn' type='button' data-cert='" + (li + 1) + "'>" + icon("cert") +
+      "<span>الحصول على شهادة " + esc(level.title) + "</span></button>";
     view.innerHTML = html;
     var levelGetCodeBtn = document.getElementById("levelGetCode");
     if (levelGetCodeBtn) levelGetCodeBtn.addEventListener("click", function () { showGetCode("level1"); });
@@ -988,6 +992,9 @@
     });
     view.querySelectorAll("[data-final]").forEach(function (btn) {
       btn.addEventListener("click", function () { openFinalExam(Number(btn.getAttribute("data-final"))); });
+    });
+    view.querySelectorAll("[data-cert]").forEach(function (btn) {
+      btn.addEventListener("click", function () { showCert(Number(btn.getAttribute("data-cert"))); });
     });
     window.scrollTo(0, 0);
   }
@@ -1400,7 +1407,7 @@
 
   function goBack() {
     if (cinemaVideo) { closeCinema(); return; }
-    if (current === "cert") { showHome(); return; }
+    if (current === "cert") { if (certFromLevel !== null && certFromLevel !== undefined) { showLevel(certFromLevel); } else { showHome(); } return; }
     if (current === "getcode") {
       if (getCodeFrom === "gate" && lastGate) { showCodeGate(lastGate.form, lastGate.codeQ, lastGate.lessonId); return; }
       if (getCodeFrom === "final" && finalExam) { openFinalExam(Number(finalExam.level)); return; }
@@ -1656,16 +1663,20 @@
     window.scrollTo(0, 0);
   }
 
-  // "الحصول على الشهادة" inside the app: pick the level, type the code,
-  // the Worker looks it up in the certificate sheets (the same lookup the
-  // bot's /cert1 and /cert2 use) and returns the certificate image, or the
-  // message (wrong code / missing exams). One Worker request per lookup.
-  function showCert() {
+  // "الحصول على الشهادة" inside the app: the level is preset by the
+  // button the student tapped (last button of that level, 16 Dec
+  // 2026), type the code, the Worker looks it up in that level's
+  // certificate sheet (the same lookup the bot's /cert1 and /cert2
+  // use) and returns the certificate image, or the message (wrong
+  // code / missing exams). One Worker request per lookup.
+  var certFromLevel = null;
+  function showCert(level) {
     current = "cert";
+    certFromLevel = level ? Number(level) - 1 : null;
     titleEl.textContent = "الحصول على الشهادة";
     backBtn.style.display = "";
     if (tg && tg.BackButton) { try { tg.BackButton.show(); } catch (e) {} }
-    var certLevel = null;
+    var certLevel = level ? String(level) : null;
     function render() {
       if (!certLevel) {
         view.innerHTML = "<div class='gateCard'><div class='gateIcon'>"+ icon("cert") + "</div>" +
@@ -1683,12 +1694,10 @@
         "<p class='muted'>اكتب الرقم الكودي اللي خدت بيه الشهادة.</p>" +
         "<input class='qText' id='certCode' type='text' autocomplete='off' inputmode='numeric' placeholder='الرقم الكودي'>" +
         "<div class='qErr' id='certErr'></div>" +
-        "<button class='examBtn' type='button' id='certGo'>عرض الشهادة</button>" +
-        "<button class='linkBtn' type='button' id='certBack'>تغيير المستوى</button></div>";
+        "<button class='examBtn' type='button' id='certGo'>عرض الشهادة</button></div>";
       var input = document.getElementById("certCode");
       var errEl = document.getElementById("certErr");
       var btn = document.getElementById("certGo");
-      document.getElementById("certBack").addEventListener("click", function () { certLevel = null; render(); });
       btn.addEventListener("click", function () {
         var code = input.value.trim();
         if (!/^\d{6,10}$/u.test(code)) { errEl.textContent = "اكتب رقم كودي صحيح."; errEl.style.display = "block"; return; }
@@ -2291,7 +2300,7 @@
       "<button class='examBtn' type='button' id='finalCertBtn'>" + icon("cert") + "<span>الحصول على الشهادة</span></button>" +
       "<button class='getCodeBtn' type='button' id='finalDone'>رجوع للمستوى</button></div>";
     document.getElementById("finalReviewBtn").addEventListener("click", function () { showFinalReview(finalExam.level); });
-    document.getElementById("finalCertBtn").addEventListener("click", function () { showCert(); });
+    document.getElementById("finalCertBtn").addEventListener("click", function () { showCert(Number(finalExam.level)); });
     document.getElementById("finalDone").addEventListener("click", function () { showLevel(finalLevelIndex); });
     window.scrollTo(0, 0);
   }

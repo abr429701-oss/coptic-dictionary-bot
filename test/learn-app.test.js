@@ -118,6 +118,12 @@ test("learn-app: downloads-page palette, line icons, click sound, phone-first ge
   assert.ok(!appHtml.includes("homeGetCode"), "no get-code button on the home screen");
   assert.ok(appHtml.includes("levelGetCode"), "get-code button inside level 1");
   assert.ok(appHtml.indexOf("levelGetCode") < appHtml.indexOf("level.lessons.forEach"), "get-code button above the first lesson");
+  // 16 Dec 2026: a certificate button as the LAST button of each
+  // level, preset to that level; none on the home screen.
+  assert.ok(!appHtml.includes("homeCert"), "no certificate button on the home screen");
+  assert.ok(appHtml.includes("data-cert"), "per-level certificate button");
+  assert.ok(appHtml.indexOf("data-cert") > appHtml.indexOf("data-final"), "certificate button after the final-exam button");
+  assert.ok(appHtml.includes("showCert(Number(btn.getAttribute(\"data-cert\")))"), "certificate lookup preset to the tapped level");
 });
 
 test("learn-app: home shows both levels as cards, lessons open per level", () => {
